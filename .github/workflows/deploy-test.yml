@@ -56,7 +56,7 @@ jobs:
           edit('js/app.js', (s) => s.replace(/gmailClientId: '[^']*'/, "gmailClientId: ''").replace(/dashApi: 'https:\/\/script\.google\.com[^']*'/, "dashApi: ''"));
           // 2. a banner, a title and an app name that say TEST
           const banner = '<div style="background:#b45309;color:#fff;text-align:center;font:600 13px/1.4 system-ui,sans-serif;padding:7px 12px">TEST SITE, not the real Flow. Branch ' + esc(REF) + ' &middot; commit ' + SHA + '. Nothing here is sent to the real inbox.</div>';
-          edit('index.html', (s) => s.replace('<body class="locked">', '<body class="locked">' + banner).replace('<title>', '<title>TEST '));
+          edit('index.html', (s) => s.replace('<body class="locked">', '<body class="locked">' + banner).replace('<title>', '<title>TEST ').replaceAll('content="WFC Flow"', 'content="TEST Flow"'));
           // 3. every file address gets a new ?v= for every published copy, so a phone never shows an older test copy from its saved files
           edit('index.html', (s) => s.replace(/\?v=(\d+)/g, '?v=$1-' + SHA));
           edit('manifest.webmanifest', (s) => s.replace(/"name": "/, '"name": "TEST ').replace(/"short_name": "/, '"short_name": "TEST '));
@@ -64,7 +64,7 @@ jobs:
           # fail closed: if either real address is still in the copy, nothing is published
           grep -q "dashApi: ''" js/app.js
           grep -q "gmailClientId: ''" js/app.js
-          if grep -rEn "[0-9]{9,}-[a-z0-9]{20,}.apps\.googleusercontent\.com|script\.google\.com/macros/s/AKfy" . ; then echo "A real address is still in the test copy"; exit 1; fi
+          if grep -rEn "[0-9]{9,}-[a-z0-9]{20,}\.apps\.googleusercontent\.com|script\.google\.com/macros/s/AKfy" . ; then echo "A real address is still in the test copy"; exit 1; fi
           echo "test copy of $REF at $SHA is ready"
 
       - uses: actions/configure-pages@v5
@@ -83,10 +83,12 @@ jobs:
         run: |
           set -euo pipefail
           for i in 1 2 3 4 5 6 7 8; do
-            if curl -fsS "${URL}?check=$i" | grep -q "TEST SITE"; then ok=1; break; fi
+            curl -fsS -o page.html "${URL}?check=$i" || true
+            if grep -q "TEST SITE" page.html 2>/dev/null; then ok=1; break; fi
             sleep 10
           done
           [ "${ok:-0}" = 1 ] || { echo "the published page has no TEST banner"; exit 1; }
-          app="$(curl -fsS "${URL}" | grep -o 'js/app.js?v=[^"]*' | head -1)"
-          curl -fsS "${URL}${app}" | grep -q "dashApi: ''"
+          app="$(grep -o 'js/app.js?v=[^"]*' page.html | head -1)"
+          curl -fsS -o app.js "${URL}${app}"
+          grep -q "dashApi: ''" app.js
           echo "published and checked: $URL"
