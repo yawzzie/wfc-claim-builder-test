@@ -1,0 +1,92 @@
+name: Put a branch on the test site
+
+# Run it from the Actions tab, or:  gh workflow run deploy-test.yml -f ref=<branch>
+# It runs every test, makes a TEST copy (real addresses switched off, TEST banner), publishes it, then checks the published copy.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or commit of this repo to put on the test site
+        required: true
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: test-site
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      REF: ${{ inputs.ref }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Run every test
+        run: |
+          set -e
+          for f in tests/*.test.js; do echo "== $f"; node "$f"; done
+
+      - name: Make the test copy
+        run: |
+          set -euo pipefail
+          export SHA="$(git rev-parse --short=7 HEAD)"
+          mkdir _site
+          tar --exclude=./.git --exclude=./.github --exclude=./_site --exclude=./tests -cf - . | tar -xf - -C _site
+          cd _site
+          node - <<'JS'
+          const fs = require('fs');
+          const { REF, SHA } = process.env;
+          const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+          const edit = (file, fn) => { const a = fs.readFileSync(file, 'utf8'), b = fn(a); if (a === b) throw new Error('nothing to change in ' + file); fs.writeFileSync(file, b); };
+          // 1. nothing real: no claims inbox, no Google login, so no company Claude connection either
+          edit('js/app.js', (s) => s.replace(/gmailClientId: '[^']*'/, "gmailClientId: ''").replace(/dashApi: 'https:\/\/script\.google\.com[^']*'/, "dashApi: ''"));
+          // 2. a banner, a title and an app name that say TEST
+          const banner = '<div style="background:#b45309;color:#fff;text-align:center;font:600 13px/1.4 system-ui,sans-serif;padding:7px 12px">TEST SITE, not the real Flow. Branch ' + esc(REF) + ' &middot; commit ' + SHA + '. Nothing here is sent to the real inbox.</div>';
+          edit('index.html', (s) => s.replace('<body class="locked">', '<body class="locked">' + banner).replace('<title>', '<title>TEST '));
+          // 3. every file address gets a new ?v= for every published copy, so a phone never shows an older test copy from its saved files
+          edit('index.html', (s) => s.replace(/\?v=(\d+)/g, '?v=$1-' + SHA));
+          edit('manifest.webmanifest', (s) => s.replace(/"name": "/, '"name": "TEST ').replace(/"short_name": "/, '"short_name": "TEST '));
+          JS
+          # fail closed: if either real address is still in the copy, nothing is published
+          grep -q "dashApi: ''" js/app.js
+          grep -q "gmailClientId: ''" js/app.js
+          if grep -rEn "[0-9]{6,}-[a-z0-9]+\.apps\.googleusercontent\.com|script\.google\.com/macros/s/AKfy" . ; then echo "A real address is still in the test copy"; exit 1; fi
+          echo "test copy of $REF at $SHA is ready"
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Publish
+        id: deploy
+        uses: actions/deploy-pages@v4
+
+      - name: Check the published copy
+        env:
+          URL: ${{ steps.deploy.outputs.page_url }}
+        run: |
+          set -euo pipefail
+          for i in 1 2 3 4 5 6 7 8; do
+            if curl -fsS "${URL}?check=$i" | grep -q "TEST SITE"; then ok=1; break; fi
+            sleep 10
+          done
+          [ "${ok:-0}" = 1 ] || { echo "the published page has no TEST banner"; exit 1; }
+          app="$(curl -fsS "${URL}" | grep -o 'js/app.js?v=[^"]*' | head -1)"
+          curl -fsS "${URL}${app}" | grep -q "dashApi: ''"
+          echo "published and checked: $URL"
