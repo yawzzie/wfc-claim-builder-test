@@ -55,8 +55,10 @@ jobs:
           // 1. nothing real: no claims inbox, no Google login, so no company Claude connection either
           edit('js/app.js', (s) => s.replace(/gmailClientId: '[^']*'/, "gmailClientId: ''").replace(/dashApi: 'https:\/\/script\.google\.com[^']*'/, "dashApi: ''"));
           // 2. a banner, a title and an app name that say TEST
-          const banner = '<div style="background:#b45309;color:#fff;text-align:center;font:600 13px/1.4 system-ui,sans-serif;padding:7px 12px">TEST SITE, not the real Flow. Branch ' + esc(REF) + ' &middot; commit ' + SHA + '. Nothing here is sent to the real inbox.</div>';
-          edit('index.html', (s) => s.replace('<body class="locked">', '<body class="locked">' + banner).replace('<title>', '<title>TEST ').replaceAll('content="WFC Flow"', 'content="TEST Flow"'));
+          // one line, 28px tall, stuck to the top: the sticky header, step bar and sidebar are moved down by the same 28px so nothing overlaps
+          const banner = '<div id="testBanner" title="Nothing here is sent to the real inbox or the real Google login." style="position:sticky;top:0;z-index:99999;height:28px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;background:#b45309;color:#fff;text-align:center;font:600 12.5px/28px system-ui,sans-serif;padding:0 10px">TEST SITE &middot; ' + esc(REF) + ' &middot; ' + SHA + ' &middot; not the real Flow</div>';
+          const shift = '<style>:root{--tb:28px}@media(min-width:801px){.top{top:var(--tb)!important}.stepper{top:calc(66px + var(--tb))!important}}@media(max-width:800px){.stepper{top:var(--tb)!important}}@media(min-width:960px){.hubnav{top:calc(67px + var(--tb))!important}}</style>';
+          edit('index.html', (s) => s.replace('<body class="locked">', '<body class="locked">' + banner + shift).replace('<title>', '<title>TEST ').replaceAll('content="WFC Flow"', 'content="TEST Flow"'));
           // 3. every file address gets a new ?v= for every published copy, so a phone never shows an older test copy from its saved files
           edit('index.html', (s) => s.replace(/\?v=(\d+)/g, '?v=$1-' + SHA));
           edit('manifest.webmanifest', (s) => s.replace(/"name": "/, '"name": "TEST ').replace(/"short_name": "/, '"short_name": "TEST '));
