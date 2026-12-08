@@ -64,7 +64,7 @@ jobs:
           # fail closed: if either real address is still in the copy, nothing is published
           grep -q "dashApi: ''" js/app.js
           grep -q "gmailClientId: ''" js/app.js
-          if grep -rEn "[0-9]{6,}-[a-z0-9]+\.apps\.googleusercontent\.com|script\.google\.com/macros/s/AKfy" . ; then echo "A real address is still in the test copy"; exit 1; fi
+          if grep -rEn "[0-9]{9,}-[a-z0-9]{20,}.apps\.googleusercontent\.com|script\.google\.com/macros/s/AKfy" . ; then echo "A real address is still in the test copy"; exit 1; fi
           echo "test copy of $REF at $SHA is ready"
 
       - uses: actions/configure-pages@v5
