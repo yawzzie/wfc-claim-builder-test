@@ -63,14 +63,14 @@
      leave (a saved leave form, instead of a claim): { claimant, type, start, end, days, reason, signedOn, from, to, subject } (dates 'YYYY-MM-DD')
      files: [{ name, data (Blob | ArrayBuffer | Uint8Array), kind: 'form-pdf' | 'form-xlsx' | 'tng' | 'tollcheck' | 'receipt' | 'other', line }]
      onProgress({ done, total }) -> { id, version, files, skipped: [names left out because they are too big] } */
-  async function send({ api, claim, leave, files, onProgress, concurrency = 3 }) {
+  async function send({ api, claim, leave, files, onProgress, concurrency = 3, token: session }) {
     const list = files.filter((f) => sizeOf(f.data) <= MAX_FILE);
     const skipped = files.filter((f) => sizeOf(f.data) > MAX_FILE).map((f) => f.name);
     const total = list.length + 1;
     let done = 0;
     const tick = () => { if (onProgress) onProgress({ done, total }); };
     tick();
-    const sub = await post(api, leave ? { action: 'submit', leave } : { action: 'submit', claim });
+    const sub = await post(api, leave ? { action: 'submit', leave, token: session } : { action: 'submit', claim, token: session });      // `session`: who is signed in; the inbox records the verified account on the claim
 
     let next = 0;
     async function worker() {

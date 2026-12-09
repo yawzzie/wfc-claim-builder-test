@@ -47,6 +47,15 @@ const buf = new TextEncoder().encode('statement bytes').buffer;
   assert.ok(inbox.calls.every((c) => c.action === 'submit' || c.body.token === 'tok'), 'the token from the first call is used throughout');
   assert.deepStrictEqual(r, { id: '2026-10_a', version: 3, files: 3, skipped: [] });
   assert.strictEqual(seen[0], '0/4'); assert.strictEqual(seen[seen.length - 1], '4/4');
+  assert.strictEqual(inbox.calls[0].body.token, undefined, 'no sign-in token given: none sent');
+  // a signed-in person's session token goes with the claim (and with a leave form), so the inbox can record which account saved it
+  inbox = fakeInbox(); globalThis.fetch = inbox.fn;
+  await Accounts.send({ api: 'http://x/api', claim, token: 'SESSION', files: [] });
+  assert.strictEqual(inbox.calls[0].action, 'submit'); assert.strictEqual(inbox.calls[0].body.token, 'SESSION');
+  inbox = fakeInbox(); globalThis.fetch = inbox.fn;
+  await Accounts.send({ api: 'http://x/api', leave: { claimant: 'A', type: 'annual', start: '2026-12-01', end: '2026-12-02', days: 2 }, token: 'SESSION', files: [] }).catch(() => {});
+  assert.strictEqual(inbox.calls[0].body.token, 'SESSION', 'a leave form carries it too');
+  inbox = fakeInbox(); globalThis.fetch = inbox.fn;
   console.log('  ok  submit, files, finish');
 
   // many files at once: all arrive, "finish" is last

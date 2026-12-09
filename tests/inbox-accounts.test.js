@@ -103,6 +103,15 @@ r = admin('adminSetAccount', { email: 'amy@wfc.com', status: 'removed' });
 assert.deepStrictEqual(r.accounts.map((a) => a.email), ['sarah@wfc.com']);
 throws(() => run('login_', { email: 'amy@wfc.com', password: 'sunny-day-123' }), /Wrong email or password/);
 
+// which account saved a claim: the email of a good session, '' for none, a forged or ended one
+s = run('login_', { email: 'sarah@wfc.com', password: 'fresh-start-9' });
+assert.strictEqual(run('accountOf_', s.token), 'sarah@wfc.com');
+assert.strictEqual(run('accountOf_', undefined), '', 'no token: an older page');
+assert.strictEqual(run('accountOf_', s.token + 'x'), '', 'a forged token records nobody');
+admin('adminSetAccount', { email: 'sarah@wfc.com', status: 'off' });
+assert.strictEqual(run('accountOf_', s.token), '', 'a turned-off account records nobody');
+admin('adminSetAccount', { email: 'sarah@wfc.com', status: 'active' });
+
 // the admin changes the admin code: at least 10 characters, and it is only a setting of the script
 throws(() => admin('adminChangeCode', { newCode: 'short' }), /at least 10/);
 throws(() => admin('adminChangeCode', { newCode: 'x'.repeat(101) }), /too long/);

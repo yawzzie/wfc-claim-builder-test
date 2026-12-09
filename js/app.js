@@ -1405,7 +1405,7 @@
           if (info && !info.leave) { set({ state: 'skip', text: "The accountant's dashboard can't take leave forms yet. Your leave form is saved and the email still works." }); return; }
         }
         const r = await Accounts.send({
-          api, claim: leave ? undefined : payload, leave: leave ? payload : undefined, files: entries.map((e) => ({ name: e.path, data: e.data, kind: e.kind, line: e.line })),
+          api, token: S.user && S.user.token, claim: leave ? undefined : payload, leave: leave ? payload : undefined, files: entries.map((e) => ({ name: e.path, data: e.data, kind: e.kind, line: e.line })),
           onProgress: (p) => set({ state: 'busy', text: `Sending to the accountant's dashboard… ${Math.min(p.done, p.total - 1)} of ${p.total - 1} files` }),
         });
         set({ state: 'ok', text: "Also on the accountant's dashboard." + (r.version > 1 ? ` (This replaces the earlier version of this ${what}.)` : ''), skipped: r.skipped });

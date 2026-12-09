@@ -57,6 +57,15 @@ function accCheck_(props, token) {
   return { email: f[0], a: a };
 }
 
+/* ---------- which account saved a claim ----------
+   In submit_, right after  var claim = ...cleanLeave_/cleanClaim_...:   claim.account = accountOf_(b.token);
+   finish_ copies every field of the claim into the saved record, so the record (and the dashboard's list) carries { account: 'sarah@wfc.com' }.
+   The email comes from the verified session, never from what the page says; '' when there is no token (an older page) or it is no longer good. */
+function accountOf_(token) {
+  if (!token) return '';
+  try { return accCheck_(PropertiesService.getScriptProperties(), token).email; } catch (e) { return ''; }
+}
+
 /* ---------- what staff call ---------- */
 function login_(b) {
   var props = PropertiesService.getScriptProperties(), cache = CacheService.getScriptCache();
