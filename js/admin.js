@@ -44,6 +44,8 @@
     const m = msg ? `<p class="ad-msg ${bad ? 'bad' : 'ok'}" role="status">${esc(msg)}</p>` : '';
     const body = !status
       ? `<p class="ad-note">Enter the admin code to manage the company settings.</p>${m}
+         ${api() ? '' : `<label class="ad-f">Inbox address<input type="text" id="adApi" autocomplete="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec"></label>
+         <p class="ad-note">This copy of Flow has no inbox address (a test copy has none on purpose). Paste it once to try the admin page and sign-in here; it stays on this device.</p>`}
          <label class="ad-f">Admin code<input type="password" id="adCode" autocomplete="off" spellcheck="false"></label>`
       : `${m}<h3>Company Claude connection</h3><p class="ad-line">${claudeLine(status.claude)}</p>
          <label class="ad-f">New key<input type="password" id="adKey" autocomplete="off" spellcheck="false" placeholder="Paste the key here"></label>
@@ -74,6 +76,12 @@
     close: () => dlg.close(),
     unlock: () => {
       const c = (dlg.querySelector('#adCode').value || '').trim(); if (!c) return say('Enter the admin code.', true);      // read the box before run() redraws the dialog
+      const box = dlg.querySelector('#adApi');
+      if (box) {                                          // a copy without an inbox address: take one, but only a Google script address (the code goes there)
+        const a = (box.value || '').trim();
+        if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(a)) return say('That is not an inbox address. It looks like https://script.google.com/macros/s/…/exec', true);
+        if (root.FlowSetDashApi) root.FlowSetDashApi(a);
+      }
       run(async () => {
         code = c; try { status = await call('adminStatus'); } catch (e) { code = ''; throw e; }
         flag(true); msg = '';

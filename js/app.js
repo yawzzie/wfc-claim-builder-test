@@ -59,6 +59,7 @@
   })();
   // who the email is from and who gets it are chosen fresh on every visit: sender blank (pick from the list), receiver the accountant
   const saveCfg = () => store.set('wfc-claim-cfg', Object.assign({}, cfg, { fromEmail: '', toEmail: '' }));
+  window.FlowSetDashApi = (u) => { cfg.dashApi = String(u || '').trim(); saveCfg(); };      // for the admin page, on a copy that has no built-in inbox address (js/admin.js)
 
   const S = {
     tng: null, overrides: new Map(), other: [], edits: { toll: {}, parking: {} },     // edits = values typed over the calculated toll / parking line
