@@ -98,7 +98,7 @@ main.wrap { padding: 32px 20px 96px; display: grid; gap: 24px; }       /* room u
 .span2 { grid-column: span 2; }
 label.f { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 8px; font-size: 13px; color: #44527a; font-weight: 600; letter-spacing: .005em; }
 input, select, textarea, button { font: inherit; }
-input[type=text], input[type=email], input[type=date], input[type=month], input[type=number], textarea, select {
+input[type=text], input[type=email], input[type=password], input[type=date], input[type=month], input[type=number], textarea, select {
   width: 100%; min-width: 0; padding: 11px 14px; color: var(--ink); background: #fff;
   border: 1px solid var(--line-2); border-radius: 10px; box-shadow: 0 1px 1px rgba(15, 23, 42, .03); transition: border-color .15s, box-shadow .15s, background .15s;
 }
@@ -492,6 +492,15 @@ button.sso svg { width: 21px; height: 21px; flex: none; }
 .lsafe { display: flex; gap: 12px; align-items: flex-start; margin-top: 30px; padding: 14px 16px; border-radius: 14px; background: var(--blue-50); color: var(--muted); font-size: 13.5px; line-height: 1.45; }
 .lsafe svg { width: 20px; height: 20px; flex: none; fill: none; stroke: var(--blue); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; margin-top: 1px; }
 .lsafe p { margin: 0; }
+/* the email and password form, and the older sign-ins tucked under "Other ways to sign in" */
+.logincard .lsub { white-space: normal; margin-bottom: 22px; }
+.lform { display: grid; gap: 16px; margin: 0 0 8px; }
+.lform .f { margin: 0; }
+.lform input { min-height: 50px; }
+.lform button.primary { min-height: 52px; font-size: 16px; border-radius: 12px; }
+.lother { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; }
+.lother summary { cursor: pointer; color: var(--muted); font-size: 14px; font-weight: 600; padding: 6px 0; list-style-position: inside; }
+.lother[open] summary { margin-bottom: 14px; }
 @media (max-width: 900px) {
   body.locked .login { grid-template-columns: 1fr; min-height: 0; }
   .loginhero { gap: 0; padding: 24px 22px 26px; border-right: 0; border-bottom: 1px solid var(--line); }

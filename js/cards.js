@@ -368,7 +368,12 @@ Use an empty string for anything that is not on the card or cannot be read. Neve
     },
 
     me() {
-      const p = me(), N = root.Notification;
+      const p = me(), N = root.Notification, U = root.Auth.get() || {}, apiUrl = root.FlowDashApi ? root.FlowDashApi() : '';
+      const canPw = U.provider === 'account' && !!U.token && !!apiUrl && !!root.Accounts;          // only a person who signed in with an email and password
+      const pwHtml = canPw ? `<h3 class="cd-h3">Password</h3>
+        <form class="cd-form" id="cdPw"><label class="f">Current password<input type="password" name="old" autocomplete="current-password"></label>
+          <label class="f">New password (at least 8 characters)<input type="password" name="next" autocomplete="new-password"></label>
+          <div class="cd-actions cd-wide"><button class="ghost">Change password</button></div></form>` : '';
       view.innerHTML = page('Your details', 'Used in the message you send.',
         `<form class="cd-form">
           ${field('Your name', 'name', p.name, 'required')}
@@ -381,13 +386,26 @@ Use an empty string for anything that is not on the card or cannot be read. Neve
         </form>
         <h3 class="cd-h3">Meeting alerts</h3>
         <p class="muted">${!N ? 'Put Flow on your home screen to allow alerts.' : N.permission === 'granted' ? 'Alerts are on: 1 hour before a meeting, while Flow is open.' : N.permission === 'denied' ? 'Notifications are blocked for Flow in this phone or browser.' : 'Get an alert 1 hour before a meeting, while Flow is open. For alerts when it is closed, add the meeting to your calendar.'}</p>
-        ${N && N.permission === 'default' ? '<div class="cd-actions"><button class="ghost" type="button" id="cdNotify">Turn on alerts</button></div>' : ''}`);
+        ${N && N.permission === 'default' ? '<div class="cd-actions"><button class="ghost" type="button" id="cdNotify">Turn on alerts</button></div>' : ''}
+        ${pwHtml}`);
       /* these details are opened from the account menu, not from Clients, so back and Save return to the Home page */
       const toHome = () => { S.screen = 'home'; S.id = null; root.location.hash = '#/home'; };
       const bb = $('.cd-backbtn'); bb.removeAttribute('data-go'); bb.setAttribute('aria-label', 'Back to home'); bb.title = 'Home'; bb.onclick = toHome;
       $('form').onsubmit = (e) => {
         e.preventDefault();
         try { root.localStorage.setItem(ME(), JSON.stringify(formData(e.target))); toHome(); } catch (x) { say('Could not save on this device.'); }
+      };
+      if (canPw) $('#cdPw').onsubmit = async (e) => {
+        e.preventDefault();
+        const f = e.target, old = f.old.value, next = f.next.value, btn = f.querySelector('button');
+        if (!old || !next) return say('Enter your current password and a new one.');
+        btn.disabled = true;
+        try {
+          const r = await root.Accounts.changePassword(apiUrl, U.token, old, next);
+          root.Auth.setToken(r.token); f.reset();
+          if (root.Tip) root.Tip.toast('Password changed. Other devices will ask you to sign in again.', 'ok');
+        } catch (x) { const t = String((x && x.message) || x); say(t.charAt(0).toUpperCase() + t.slice(1)); }
+        btn.disabled = false;
       };
       if ($('#cdNotify')) $('#cdNotify').onclick = () => N.requestPermission().then(() => { render(); remind(); });
     },

@@ -7,6 +7,10 @@
   const doc = root.document; if (!doc) return;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   let dlg = null, code = '', status = null, msg = '', bad = false, busy = false;
+  let accounts = null;                         // the staff accounts (null: the inbox has no account functions yet)
+  const ALPHA = 'abcdefghjkmnpqrstuvwxyz23456789';             // no look-alike letters, so a password can be read out over the phone
+  const gen = () => { const b = new Uint32Array(10); (root.crypto || {}).getRandomValues && root.crypto.getRandomValues(b); return Array.from(b, (x) => ALPHA[x % ALPHA.length]).join(''); };
+  let form = { name: '', email: '', pw: gen() };
 
   const flag = (on) => { try { if (on) root.localStorage.setItem('flow-admin', '1'); else root.localStorage.removeItem('flow-admin'); } catch (e) { /* storage blocked */ } if (root.AiPanel) root.AiPanel.refresh(); };
   const api = () => (root.FlowDashApi ? root.FlowDashApi() : '');
@@ -21,6 +25,20 @@
     const used = c.limit ? ` &middot; used today ${esc(c.usedToday || 0)} of ${esc(c.limit)}` : '';
     return `<span class="ad-pill on">Connected</span> Key ending ${esc(c.last4 || '····')}${c.model ? ` &middot; ${esc(c.model)}` : ''}${used}`;
   }
+  function accountsHtml() {
+    if (!accounts) return '<h3>Staff accounts</h3><p class="ad-note">The inbox has no account functions yet. Add docs/inbox-accounts.gs to it and deploy again.</p>';
+    const rows = accounts.length ? accounts.map((a) => `<li class="ad-acc${a.status === 'off' ? ' off' : ''}">
+        <div class="ad-who"><b>${esc(a.name || a.email)}</b><span>${esc(a.email)}${a.status === 'off' ? ' &middot; turned off' : ''}</span></div>
+        <div class="ad-acts"><button class="link" type="button" data-a="resetpw" data-e="${esc(a.email)}">New password</button>
+        <button class="link" type="button" data-a="toggle" data-e="${esc(a.email)}" data-s="${a.status === 'off' ? 'active' : 'off'}">${a.status === 'off' ? 'Turn on' : 'Turn off'}</button>
+        <button class="link bad" type="button" data-a="remove" data-e="${esc(a.email)}">Remove</button></div></li>`).join('') : '<li class="ad-none">No accounts yet. Add the first one below.</li>';
+    return `<h3>Staff accounts</h3><p class="ad-note">Staff sign in to Flow with the email and password you set here.</p>
+      <ul class="ad-accs">${rows}</ul>
+      <div class="ad-add"><label class="ad-f">Name<input type="text" id="adName" autocomplete="off" value="${esc(form.name)}" placeholder="e.g. Sarah Lim"></label>
+      <label class="ad-f">Email<input type="email" id="adEmail" autocomplete="off" spellcheck="false" value="${esc(form.email)}" placeholder="sarah@company.com"></label>
+      <label class="ad-f">Password<span class="ad-pw"><input type="text" id="adPw" autocomplete="off" spellcheck="false" value="${esc(form.pw)}"><button class="ghost" type="button" data-a="genpw">Make one</button></span></label>
+      <div class="ad-row"><button class="primary" type="button" data-a="addacc"${busy ? ' disabled' : ''}>Create account</button></div></div>`;
+  }
   function draw() {
     if (!dlg) return;
     const m = msg ? `<p class="ad-msg ${bad ? 'bad' : 'ok'}" role="status">${esc(msg)}</p>` : '';
@@ -33,6 +51,7 @@
          <h3>Daily limit for the whole team</h3>
          <label class="ad-f">Calls a day<input type="text" id="adLimit" inputmode="numeric" value="${esc((status.claude && status.claude.limit) || '')}" placeholder="e.g. 300"></label>
          <div class="ad-row"><button class="ghost" type="button" data-a="setlimit"${busy ? ' disabled' : ''}>Save limit</button></div>
+         ${accountsHtml()}
          <h3>Flow settings</h3>
          <p class="ad-note">Save folder, email greeting and sign-off, receipt reading, public holidays, and the Google, Microsoft and dashboard connections.</p>
          <div class="ad-row"><button class="ghost" type="button" data-a="settings">Open Flow settings</button></div>
@@ -55,7 +74,30 @@
     close: () => dlg.close(),
     unlock: () => {
       const c = (dlg.querySelector('#adCode').value || '').trim(); if (!c) return say('Enter the admin code.', true);      // read the box before run() redraws the dialog
-      run(async () => { code = c; try { status = await call('adminStatus'); } catch (e) { code = ''; throw e; } flag(true); msg = ''; });
+      run(async () => {
+        code = c; try { status = await call('adminStatus'); } catch (e) { code = ''; throw e; }
+        flag(true); msg = '';
+        try { accounts = (await call('adminAccounts')).accounts; } catch (e) { accounts = null; }          // an inbox without the account functions: the section says so
+      });
+    },
+    genpw: () => { form.name = dlg.querySelector('#adName').value; form.email = dlg.querySelector('#adEmail').value; form.pw = gen(); draw(); },
+    addacc: () => {
+      form = { name: dlg.querySelector('#adName').value.trim(), email: dlg.querySelector('#adEmail').value.trim(), pw: dlg.querySelector('#adPw').value };      // read before run() redraws
+      const made = form;
+      run(async () => {
+        accounts = (await call('adminCreateAccount', { name: made.name, email: made.email, password: made.pw })).accounts;
+        form = { name: '', email: '', pw: gen() };
+        say(`Account made. Give them this now, it is not shown again: ${made.email.toLowerCase()} / ${made.pw}`, false);
+      });
+    },
+    resetpw: (el) => {
+      const email = el.dataset.e, pw = gen();
+      run(async () => { accounts = (await call('adminResetPassword', { email, password: pw })).accounts; say(`New password for ${email}: ${pw} (they are signed out everywhere; it is not shown again)`, false); });
+    },
+    toggle: (el) => { const email = el.dataset.e, s = el.dataset.s; run(async () => { accounts = (await call('adminSetAccount', { email, status: s })).accounts; say(`${email} is ${s === 'off' ? 'turned off and signed out' : 'turned on'}.`, false); }); },
+    remove: (el) => {
+      const email = el.dataset.e; if (!root.confirm(`Remove the account for ${email}? They can no longer sign in.`)) return;
+      run(async () => { accounts = (await call('adminSetAccount', { email, status: 'removed' })).accounts; say(`${email} was removed.`, false); });
     },
     setkey: () => {
       const key = (dlg.querySelector('#adKey').value || '').trim(); if (!key) return say('Paste the key first.', true);
@@ -67,7 +109,7 @@
     },
     settings: () => { dlg.close(); if (root.FlowOpenSettings) root.FlowOpenSettings(); },
     device: () => { dlg.close(); const b = doc.getElementById('btnAi'); if (b) b.click(); },
-    lock: () => { code = ''; status = null; msg = ''; flag(false); dlg.close(); },
+    lock: () => { code = ''; status = null; accounts = null; msg = ''; flag(false); dlg.close(); },
   };
 
   function open() {

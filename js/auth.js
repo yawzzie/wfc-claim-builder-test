@@ -2,7 +2,8 @@
    on the person's own PC either way, and only the name and email are kept, never a token or a password.
    Two places: this browser tab (sessionStorage: a refresh does not ask again, closing the tab signs out) and, when the person ticks "Keep me signed in",
    this device (localStorage, 30 days from the last visit, so the next visit goes straight in).
-   provider: 'google' | 'microsoft' | 'none' (continued without signing in). */
+   provider: 'account' (email and password, made by the admin) | 'google' | 'microsoft' | 'none' (continued without signing in).
+   An 'account' login also keeps its session token (signed by the inbox, it ends after 30 days, when the password changes or when the account is turned off). */
 (function (root) {
   'use strict';
   const KEY = 'wfc-login', KEEP = 'wfc-login-keep', PREF = 'wfc-login-keep-pref';
@@ -16,6 +17,7 @@
   // a stored login is only a login when it has the right shape
   function clean(u) {
     if (u && u.provider === 'none') return { provider: 'none', email: '', name: '' };
+    if (u && u.provider === 'account' && /@/.test(u.email || '') && u.token) return { provider: 'account', email: u.email, name: u.name || '', token: String(u.token) };
     if (u && u.provider === 'microsoft' && !u.email) return { provider: 'microsoft', email: '', name: '', personal: false };      // Outlook without a Microsoft sign-in: the email file is used
     if (u && (u.provider === 'google' || u.provider === 'microsoft') && /@/.test(u.email || '')) return { provider: u.provider, email: u.email, name: u.name || '', personal: !!u.personal };
     return null;
@@ -49,7 +51,13 @@
     if (root.Outlook && root.Outlook.forget) root.Outlook.forget();
   }
 
-  const api = { get, set, clear, signOut, keepPref, setKeepPref };
+  // a new session token after the password was changed: kept wherever the login is kept
+  function setToken(token) {
+    const u = read('sessionStorage', KEY); if (u && u.provider === 'account') write('sessionStorage', KEY, Object.assign({}, u, { token }));
+    const k = read('localStorage', KEEP); if (k && k.user && k.user.provider === 'account') write('localStorage', KEEP, Object.assign({}, k, { user: Object.assign({}, k.user, { token }) }));
+  }
+
+  const api = { get, set, clear, signOut, keepPref, setKeepPref, setToken };
   root.Auth = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

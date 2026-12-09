@@ -159,4 +159,19 @@ body:not(.locked) main.wrap { padding-bottom: calc(110px + env(safe-area-inset-b
 .ad-msg.bad { color: var(--bad); background: var(--bad-bg); }
 .ad-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 12px 22px; border-top: 1px solid var(--line); }
 .ad-foot button, .ad-row button { min-height: 44px; }
+/* staff accounts on the admin page */
+.ad-accs { list-style: none; margin: 10px 0 4px; padding: 0; display: grid; gap: 8px; }
+.ad-acc { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; }
+.ad-acc.off { opacity: .65; }
+.ad-who { display: grid; min-width: 0; line-height: 1.35; }
+.ad-who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ad-who span { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.ad-acts { display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.ad-acts .link { font-size: 13.5px; padding: 8px 0; min-height: 36px; }
+.ad-acts .link.bad { color: var(--bad); }
+.ad-none { padding: 10px 2px; font-size: 13.5px; color: var(--muted); }
+.ad-add { margin-top: 14px; padding-top: 4px; }
+.ad-pw { display: flex; gap: 8px; }
+.ad-pw input { flex: 1; }
+.ad-pw button { flex: none; min-height: 44px; }
 @media (max-width: 480px) { .ad-dlg { width: 100vw; max-width: 100vw; border-radius: 16px 16px 0 0; margin-bottom: 0; } .ad-foot { flex-direction: column-reverse; } }

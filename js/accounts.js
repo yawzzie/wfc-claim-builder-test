@@ -22,7 +22,7 @@
     let j = null;
     try { j = await res.json(); } catch (e) { /* not JSON */ }
     if (!j) { const err = new Error(`unexpected answer (HTTP ${res.status})`); err.retry = res.status >= 500; throw err; }
-    if (!j.ok) throw new Error(j.error || 'the dashboard said no');
+    if (!j.ok) { const err = new Error(j.error || 'the dashboard said no'); err.code = j.code; throw err; }
     return j;
   }
 
@@ -97,7 +97,12 @@
   /* the admin actions (the admin page, js/admin.js): the inbox checks `code` itself; a wrong code, or an inbox without these actions, answers ok:false */
   const admin = (api, action, code, body) => post(api, Object.assign({ action, code }, body));
 
-  const api = { send, ping, seen, remind, admin, leaveDays, MAX_FILE };
+  /* staff accounts (the admin makes them on the admin page): sign in with email and password, check a kept session, change the password */
+  const login = (api, email, password) => post(api, { action: 'login', email, password });
+  const me = (api, token) => post(api, { action: 'me', token });
+  const changePassword = (api, token, oldPassword, newPassword) => post(api, { action: 'changePassword', token, oldPassword, newPassword });
+
+  const api = { send, ping, seen, remind, admin, login, me, changePassword, leaveDays, MAX_FILE };
   root.Accounts = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

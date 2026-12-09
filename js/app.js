@@ -675,6 +675,11 @@
     $('#whoEmail').textContent = email || 'Not signed in';
     $('#btnSignOut span').textContent = email ? 'Sign out' : 'Sign in';
     applyUser();
+    if (S.user && S.user.provider === 'account' && S.user.token && dashApi()) {
+      Accounts.me(dashApi(), S.user.token).catch((e) => {         // a kept session is checked quietly: if the account was turned off or the password changed, ask to sign in again
+        if (e && e.code === 401) { try { sessionStorage.setItem('wfc-login-note', '1'); } catch (x) { /* no storage */ } Draft.flush(draftSnapshot); Auth.signOut(); location.reload(); }
+      });         // offline or a hiccup: nothing happens, the person keeps working
+    }
     if (canDrive()) Gmail.preload().catch(() => {});          // so the Google Drive window can open straight from a click
     refreshWalletBar();
     paintRemindBar();
@@ -682,7 +687,8 @@
   }
   function wireLogin() {
     const msg = (text, bad) => { const m = $('#loginMsg'); m.textContent = text || ''; m.classList.toggle('bad', !!bad); };
-    const busy = (on) => ['#btnGoogle', '#btnMicrosoft', '#btnNoLogin'].forEach((id) => { $(id).disabled = on; });
+    try { if (sessionStorage.getItem('wfc-login-note')) { sessionStorage.removeItem('wfc-login-note'); msg('Your sign-in has ended. Please sign in again.', true); } } catch (e) { /* no storage */ }
+    const busy = (on) => ['#btnGoogle', '#btnMicrosoft', '#btnNoLogin', '#btnSignIn'].forEach((id) => { $(id).disabled = on; });
     const done = (user) => {
       Auth.set(user, $('#keepSignedIn').checked); S.user = user; unlock(); renderSteps();
       ['claim', 'leave'].forEach((k) => { if (S.packs[k]) renderPack(k); });
@@ -695,6 +701,23 @@
       const hint = window.Pwa && Pwa.standalone() && Pwa.isIos() ? ' If Google\'s window did not open, tap "Continue without signing in": everything still works.' : '';
       p.then(done, (e) => msg(String((e && e.message) || e) + hint, true)).then(() => busy(false));
     };
+    // email and password: the admin makes the accounts (the admin page); the company inbox checks them
+    $('#loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = $('#loginEmail').value.trim(), pw = $('#loginPw').value;
+      if (!email || !pw) { msg('Enter your email and your password.', true); return; }
+      const api = dashApi();
+      if (!api) { msg('This copy of Flow has no company inbox address, so passwords cannot be checked. Use "Other ways to sign in".', true); return; }
+      msg('Signing in…'); busy(true);
+      try {
+        const r = await Accounts.login(api, email, pw);
+        $('#loginPw').value = '';
+        done({ provider: 'account', email: r.user.email, name: r.user.name, token: r.token });
+      } catch (err) {
+        const t = String((err && err.message) || err); msg(t.charAt(0).toUpperCase() + t.slice(1), true);
+      }
+      busy(false);
+    });
     $('#btnGoogle').addEventListener('click', () => {
       if (!gmailClientId()) { msg('Google sign-in is not set up yet. Use "Continue without signing in" for now.', true); return; }
       attempt(() => Gmail.identify(gmailClientId()), 'Opening Google…');

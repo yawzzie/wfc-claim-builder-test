@@ -113,6 +113,24 @@ const buf = new TextEncoder().encode('statement bytes').buffer;
   await assert.rejects(Accounts.admin('http://x/api', 'adminStatus', 'nope'), /Wrong admin code/);
   console.log('  ok  admin actions');
 
+  // staff accounts: sign in, check a kept session, change the password; a refusal carries its code (401 = sign in again)
+  sent.length = 0;
+  globalThis.fetch = async (url, init) => {
+    const b = JSON.parse(init.body); sent.push(b);
+    if (b.action === 'login') return { status: 200, json: async () => (b.password === 'right-pass-1' ? { ok: true, token: 'T1', user: { email: b.email, name: 'Sarah' } } : { ok: false, error: 'Wrong email or password.', code: 401 }) };
+    if (b.action === 'me') return { status: 200, json: async () => (b.token === 'T1' ? { ok: true, user: { email: 'sarah@wfc.com', name: 'Sarah' } } : { ok: false, error: 'Please sign in again.', code: 401 }) };
+    return { status: 200, json: async () => ({ ok: true, token: 'T2' }) };
+  };
+  const li = await Accounts.login('http://x/api', 'sarah@wfc.com', 'right-pass-1');
+  assert.deepStrictEqual([li.token, li.user.name], ['T1', 'Sarah']);
+  assert.deepStrictEqual(sent[0], { action: 'login', email: 'sarah@wfc.com', password: 'right-pass-1' });
+  await assert.rejects(Accounts.login('http://x/api', 'sarah@wfc.com', 'nope'), (e) => /Wrong email or password/.test(e.message) && e.code === 401);
+  assert.strictEqual((await Accounts.me('http://x/api', 'T1')).user.email, 'sarah@wfc.com');
+  await assert.rejects(Accounts.me('http://x/api', 'old'), (e) => e.code === 401);
+  assert.strictEqual((await Accounts.changePassword('http://x/api', 'T1', 'right-pass-1', 'new-pass-22')).token, 'T2');
+  assert.deepStrictEqual(sent[sent.length - 1], { action: 'changePassword', token: 'T1', oldPassword: 'right-pass-1', newPassword: 'new-pass-22' });
+  console.log('  ok  staff accounts');
+
   // nobody there
   globalThis.fetch = async () => { throw new TypeError('Failed to fetch'); };
   await assert.rejects(Accounts.send({ api: 'http://x/api', claim, files: [] }), /couldn't connect/);

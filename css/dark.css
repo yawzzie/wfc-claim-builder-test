@@ -19,7 +19,7 @@ html[data-theme="dark"] #brandLogo { background: #fff; border-radius: 8px; paddi
 
 /* white things become the surface colour */
 html[data-theme="dark"] .card,
-html[data-theme="dark"] input[type=text], html[data-theme="dark"] input[type=email], html[data-theme="dark"] input[type=date], html[data-theme="dark"] input[type=month], html[data-theme="dark"] input[type=number],
+html[data-theme="dark"] input[type=text], html[data-theme="dark"] input[type=email], html[data-theme="dark"] input[type=password], html[data-theme="dark"] input[type=date], html[data-theme="dark"] input[type=month], html[data-theme="dark"] input[type=number],
 html[data-theme="dark"] textarea, html[data-theme="dark"] select,
 html[data-theme="dark"] button.ghost, html[data-theme="dark"] button.sso, html[data-theme="dark"] .iconbtn, html[data-theme="dark"] .chipbtn, html[data-theme="dark"] .aipill,
 html[data-theme="dark"] .line, html[data-theme="dark"] .chip, html[data-theme="dark"] .parking, html[data-theme="dark"] .nextsteps, html[data-theme="dark"] .wcard, html[data-theme="dark"] .mailist label,

@@ -173,6 +173,18 @@ function fakeGraph(opts = {}) {
   store.set('wfc-login', 'not json'); assert.strictEqual(Auth.get(), null);
   Auth.set(who); Auth.signOut(); assert.strictEqual(Auth.get(), null);
 
+  // ---- an email-and-password account keeps its session token; without one (or without an email) it is not a login ----
+  const acct = { provider: 'account', email: 'sarah@wfc.com', name: 'Sarah Lim', token: 'T1' };
+  Auth.set(acct); assert.deepStrictEqual(Auth.get(), acct);
+  Auth.set({ provider: 'account', email: 'sarah@wfc.com', name: 'Sarah' }); assert.strictEqual(Auth.get(), null, 'no token: not a login');
+  Auth.set({ provider: 'account', email: '', name: 'Sarah', token: 'T1' }); assert.strictEqual(Auth.get(), null, 'no email: not a login');
+  store.clear(); kept.clear();
+  Auth.set(acct, true); store.clear();
+  assert.deepStrictEqual(Auth.get(), acct, 'kept on this device too');
+  Auth.setToken('T2'); assert.strictEqual(Auth.get().token, 'T2'); store.clear(); assert.strictEqual(Auth.get().token, 'T2', 'the new token is kept on the device as well');
+  Auth.signOut(); assert.strictEqual(Auth.get(), null);
+  store.clear(); kept.clear();
+
   // ---- "Keep me signed in": the next visit (a new tab) goes straight in, for 30 days, and only the name and email are kept ----
   store.clear(); kept.clear();
   assert.strictEqual(Auth.keepPref(), true, 'ticked the first time');

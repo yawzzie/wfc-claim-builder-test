@@ -16,11 +16,11 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<link rel="stylesheet" href="css/style.css?v=152">
+<link rel="stylesheet" href="css/style.css?v=154">
 <link rel="stylesheet" href="css/cards.css?v=160">
 <link rel="stylesheet" href="css/quotes.css?v=165">
-<link rel="stylesheet" href="css/hub.css?v=156">
-<link rel="stylesheet" href="css/dark.css?v=6">
+<link rel="stylesheet" href="css/hub.css?v=157">
+<link rel="stylesheet" href="css/dark.css?v=7">
 </head>
 <body class="locked">
 <header class="top" id="top">
@@ -78,20 +78,27 @@
   <div class="loginpane">
     <div class="logincard">
       <h1 id="loginTitle">Sign in to Flow</h1>
-      <p class="lsub">Use the email account you send work email from.</p>
-      <button class="sso" id="btnGoogle" type="button">
-        <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
-        <span>Continue with Google</span>
-      </button>
-      <button class="sso" id="btnMicrosoft" type="button">
-        <svg viewBox="0 0 21 21" aria-hidden="true"><rect x="1" y="1" width="9" height="9" fill="#f25022"/><rect x="11" y="1" width="9" height="9" fill="#7fba00"/><rect x="1" y="11" width="9" height="9" fill="#00a4ef"/><rect x="11" y="11" width="9" height="9" fill="#ffb900"/></svg>
-        <span>Continue with Microsoft</span>
-      </button>
+      <p class="lsub">Use the email and password your admin gave you.</p>
+      <form class="lform" id="loginForm" novalidate>
+        <label class="f">Email<input type="email" id="loginEmail" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="you@company.com"></label>
+        <label class="f">Password<input type="password" id="loginPw" autocomplete="current-password" placeholder="Your password"></label>
+        <button class="primary" id="btnSignIn" type="submit">Sign in</button>
+      </form>
       <label class="keep"><input type="checkbox" id="keepSignedIn" checked><span>Keep me signed in on this device</span></label>
       <p class="loginmsg" id="loginMsg" role="status"></p>
-      <div class="lor"><span>or</span></div>
-      <div class="lguest"><span>Another kind of email?</span><button class="link" id="btnNoLogin" type="button">Continue without signing in</button></div>
-      <div class="lsafe"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><p>We only see your name and email. Nothing is sent until you press Send yourself.</p></div>
+      <details class="lother" id="loginOther"><summary>Other ways to sign in</summary>
+        <button class="sso" id="btnGoogle" type="button">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+        <span>Continue with Google</span>
+        </button>
+        <button class="sso" id="btnMicrosoft" type="button">
+        <svg viewBox="0 0 21 21" aria-hidden="true"><rect x="1" y="1" width="9" height="9" fill="#f25022"/><rect x="11" y="1" width="9" height="9" fill="#7fba00"/><rect x="1" y="11" width="9" height="9" fill="#00a4ef"/><rect x="11" y="11" width="9" height="9" fill="#ffb900"/></svg>
+        <span>Continue with Microsoft</span>
+        </button>
+        <div class="lor"><span>or</span></div>
+        <div class="lguest"><span>Another kind of email?</span><button class="link" id="btnNoLogin" type="button">Continue without signing in</button></div>
+      </details>
+      <div class="lsafe"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><p>Ask your admin for an account if you do not have one. Nothing is sent until you press Send yourself.</p></div>
     </div>
   </div>
 </section>
@@ -300,8 +307,8 @@
 <script defer src="js/mail.js?v=148"></script>
 <script defer src="js/gmail.js?v=148"></script>
 <script defer src="js/outlook.js?v=148"></script>
-<script defer src="js/auth.js?v=148"></script>
-<script defer src="js/accounts.js?v=149"></script>
+<script defer src="js/auth.js?v=149"></script>
+<script defer src="js/accounts.js?v=150"></script>
 <script defer src="js/folder.js?v=148"></script>
 <script defer src="js/fx.js?v=148"></script>
 <script defer src="js/petrol.js?v=148"></script>
@@ -310,13 +317,13 @@
 <script defer src="js/draft.js?v=148"></script>
 <script defer src="js/planb.js?v=148"></script>
 <script defer src="js/aipanel.js?v=154"></script>
-<script defer src="js/admin.js?v=4"></script>
+<script defer src="js/admin.js?v=5"></script>
 <script defer src="js/tip.js?v=1"></script>
-<script defer src="js/cards.js?v=160"></script>
+<script defer src="js/cards.js?v=161"></script>
 <script defer src="js/quotation.js?v=155"></script>
 <script defer src="js/quotes.js?v=164"></script>
 <script defer src="js/hub.js?v=153"></script>
-<script defer src="js/app.js?v=156"></script>
+<script defer src="js/app.js?v=157"></script>
 <script defer src="js/theme.js?v=1"></script>
 </body>
 </html>
