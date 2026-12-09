@@ -85,8 +85,12 @@
   }
   const put = (rec) => tx('readwrite', (s) => s.put(rec));
   const get = (id) => tx('readonly', (s) => s.get(id));
-  // this person's receipts on this device ('' = not signed in: those belong to whoever uses this browser)
-  const localAll = async (owner) => ((await tx('readonly', (s) => s.getAll())) || []).filter((r) => (r.owner || '') === (owner || '') || (!r.owner && owner));
+  // this person's receipts on this device. Ones saved before there were accounts have no owner: the first person to open them takes them
+  const localAll = async (owner) => {
+    const all = (await tx('readonly', (s) => s.getAll())) || [];
+    if (owner) for (const r of all) if (!r.owner) { r.owner = owner; await put(r); }
+    return all.filter((r) => (r.owner || '') === (owner || ''));
+  };
   // ask the browser to keep this data (no clearing when the phone runs low on space); harmless where it is not supported
   function persist() { try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { /* older browser */ } }
 

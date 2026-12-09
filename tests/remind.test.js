@@ -6,7 +6,7 @@ const path = require('path');
 const ok = (name, fn) => { fn(); console.log('ok  ' + name); };
 
 const mem = {};
-global.localStorage = { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); } };
+global.localStorage = { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); }, removeItem: (k) => { delete mem[k]; } };
 const Remind = require('../js/remind.js');
 
 ok('1-15 November is the time to claim October; the due date is the 15th', () => {
@@ -39,8 +39,23 @@ ok('the page nudges on the 1st-15th until that month\'s claim is saved here, and
 ok('only the last 24 saved months are kept; a bad month is ignored', () => {
   for (let i = 1; i <= 30; i++) Remind.markClaimed(`${2020 + Math.floor(i / 12)}-${String(1 + (i % 12)).padStart(2, '0')}`);
   Remind.markClaimed('nonsense');
-  assert.ok(Object.keys(JSON.parse(mem['wfc-claims-saved'])).length <= 24);
-  assert.ok(!('nonsense' in JSON.parse(mem['wfc-claims-saved'])));
+  assert.ok(Object.keys(JSON.parse(mem['wfc-claims-saved:'])).length <= 24);
+  assert.ok(!('nonsense' in JSON.parse(mem['wfc-claims-saved:'])));
+});
+ok('each person has their own list of saved claims (a second account on the same browser starts clean)', () => {
+  globalThis.Auth = { get: () => ({ email: 'sarah@wfc.com' }) };
+  Remind.markClaimed('2026-10');
+  assert.ok(Remind.isClaimed('2026-10') && 'wfc-claims-saved:sarah@wfc.com' in mem);
+  globalThis.Auth = { get: () => ({ email: 'amy@wfc.com' }) };
+  assert.ok(!Remind.isClaimed('2026-10'), 'Amy has not claimed it');
+  Remind.markClaimed('2026-09'); assert.ok(Remind.isClaimed('2026-09') && !JSON.parse(mem['wfc-claims-saved:sarah@wfc.com'])['2026-09']);
+  // a list from before there were accounts goes to the first person who opens it, and then no one else gets it
+  mem['wfc-claims-saved'] = JSON.stringify({ '2026-08': 'x' });
+  globalThis.Auth = { get: () => ({ email: 'first@wfc.com' }) };
+  assert.ok(Remind.isClaimed('2026-08') && !('wfc-claims-saved' in mem));
+  globalThis.Auth = { get: () => ({ email: 'second@wfc.com' }) };
+  assert.ok(!Remind.isClaimed('2026-08'), 'the second person does not get it');
+  delete globalThis.Auth;
 });
 ok('the key from the inbox turns into the bytes the phone wants (65-byte point)', () => {
   const raw = Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 7)]);

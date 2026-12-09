@@ -105,10 +105,13 @@ Use an empty string for anything that is not on the card or cannot be read. Neve
     });
   };
   // this person's contacts; as in My receipts, ones saved without signing in belong to whoever uses this browser
-  async function load() {
-    const me = owner();
-    S.list = ((await tx('readonly', (s) => s.getAll())) || []).filter((c) => (c.owner || '') === me || (!c.owner && me));
+  // this person's contacts. Ones saved before there were accounts have no owner: the first person to open them takes them
+  async function mine() {
+    const me = owner(), all = (await tx('readonly', (s) => s.getAll())) || [];
+    if (me) for (const c of all) if (!c.owner) { c.owner = me; await tx('readwrite', (s) => s.put(c)); }
+    return all.filter((c) => (c.owner || '') === me);
   }
+  async function load() { S.list = await mine(); }
   async function save(c) {
     try {
       await tx('readwrite', (s) => s.put(c));
@@ -120,7 +123,7 @@ Use an empty string for anything that is not on the card or cannot be read. Neve
   const nudge = () => { if (root.FlowSync) root.FlowSync.soon(); };            // a change was made: sync a moment later
   /* for js/sync.js: this person's contacts, straight from the database (the sync never goes through the screens' own list) */
   const syncIO = {
-    all: async () => { const me = owner(); return ((await tx('readonly', (s) => s.getAll())) || []).filter((c) => (c.owner || '') === me || (!c.owner && me)); },
+    all: () => mine(),
     get: (id) => tx('readonly', (s) => s.get(id)),
     put: (rec) => tx('readwrite', (s) => s.put(rec)),
     del: (id) => tx('readwrite', (s) => s.delete(id)),

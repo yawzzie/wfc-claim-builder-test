@@ -27,8 +27,16 @@
   const isRemindDay = (day) => DAYS.indexOf(day) >= 0;
 
   /* ---------- which months already have a saved claim (on this device) ---------- */
-  const saved = () => { try { return JSON.parse(ls.get(SAVED) || '{}') || {}; } catch (e) { return {}; } };
-  function markClaimed(month) { if (!/^\d{4}-\d{2}$/.test(month || '')) return; const s = saved(); s[month] = new Date().toISOString(); const keys = Object.keys(s).sort().slice(-24); const out = {}; keys.forEach((k) => { out[k] = s[k]; }); ls.set(SAVED, JSON.stringify(out)); }
+  const who = () => ((root.Auth && root.Auth.get()) || {}).email || '';
+  const savedKey = () => SAVED + ':' + who();
+  const saved = () => {
+    try {
+      let raw = ls.get(savedKey());
+      if (raw == null && who()) { const old = ls.get(SAVED); if (old != null) { raw = old; ls.set(savedKey(), old); try { root.localStorage.removeItem(SAVED); } catch (e) { /* no storage */ } } }       // the list from before accounts goes to the first person to open it
+      return JSON.parse(raw || '{}') || {};
+    } catch (e) { return {}; }
+  };
+  function markClaimed(month) { if (!/^\d{4}-\d{2}$/.test(month || '')) return; const s = saved(); s[month] = new Date().toISOString(); const keys = Object.keys(s).sort().slice(-24); const out = {}; keys.forEach((k) => { out[k] = s[k]; }); ls.set(savedKey(), JSON.stringify(out)); }
   const isClaimed = (month) => !!saved()[month];
   // should the page nudge now? the 1st-15th, last month's claim not saved here, and not put off for today
   function needsNudge(now) {
