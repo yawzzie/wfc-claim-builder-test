@@ -1,7 +1,7 @@
 name: Put a branch on the test site
 
 # Run it from the Actions tab, or:  gh workflow run deploy-test.yml -f ref=<branch>
-# It runs every test, makes a TEST copy (real addresses switched off, TEST banner), publishes it, then checks the published copy.
+# It runs every test, makes a TEST copy (real Google login switched off, TEST banner; the company inbox address stays, so staff accounts and sync can be tried), publishes it, then checks the published copy.
 on:
   workflow_dispatch:
     inputs:
@@ -52,11 +52,11 @@ jobs:
           const { REF, SHA } = process.env;
           const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
           const edit = (file, fn) => { const a = fs.readFileSync(file, 'utf8'), b = fn(a); if (a === b) throw new Error('nothing to change in ' + file); fs.writeFileSync(file, b); };
-          // 1. nothing real: no claims inbox, no Google login, so no company Claude connection either
-          edit('js/app.js', (s) => s.replace(/gmailClientId: '[^']*'/, "gmailClientId: ''").replace(/dashApi: 'https:\/\/script\.google\.com[^']*'/, "dashApi: ''"));
+          // 1. no real Google login. The company inbox address STAYS: sign-in with an account, the admin's accounts and the sync only work with it, so the test copy talks to the real inbox
+          edit('js/app.js', (s) => s.replace(/gmailClientId: '[^']*'/, "gmailClientId: ''"));
           // 2. a banner, a title and an app name that say TEST
           // one line, 28px tall, stuck to the top; --tb tells the page how tall it is
-          const banner = '<div id="testBanner" title="Nothing here is sent to the real inbox or the real Google login." style="position:sticky;top:0;z-index:99999;height:28px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;background:#b45309;color:#fff;text-align:center;font:600 12.5px/28px system-ui,sans-serif;padding:0 10px">TEST SITE &middot; ' + esc(REF) + ' &middot; ' + SHA + ' &middot; not the real Flow</div>';
+          const banner = '<div id="testBanner" title="This copy uses the real company inbox (accounts, claims, sync) but not the real Google login." style="position:sticky;top:0;z-index:99999;height:28px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;background:#b45309;color:#fff;text-align:center;font:600 12.5px/28px system-ui,sans-serif;padding:0 10px">TEST SITE &middot; ' + esc(REF) + ' &middot; ' + SHA + ' &middot; not the real Flow</div>';
           const shift = '<style>:root{--tb:28px}</style>';          // css/hub.css moves the sticky header, step bar and sidebar down by --tb (0 on the real site)
           edit('index.html', (s) => s.replace('<body class="locked">', '<body class="locked">' + banner + shift).replace('<title>', '<title>TEST ').replaceAll('content="WFC Flow"', 'content="TEST Flow"'));
           // 3. every file address gets a new ?v= for every published copy, so a phone never shows an older test copy from its saved files
@@ -64,9 +64,8 @@ jobs:
           edit('manifest.webmanifest', (s) => s.replace(/"name": "/, '"name": "TEST ').replace(/"short_name": "/, '"short_name": "TEST '));
           JS
           # fail closed: if either real address is still in the copy, nothing is published
-          grep -q "dashApi: ''" js/app.js
           grep -q "gmailClientId: ''" js/app.js
-          if grep -rEn "[0-9]{9,}-[a-z0-9]{20,}\.apps\.googleusercontent\.com|script\.google\.com/macros/s/AKfy" . ; then echo "A real address is still in the test copy"; exit 1; fi
+          if grep -rEn "[0-9]{9,}-[a-z0-9]{20,}\.apps\.googleusercontent\.com" . ; then echo "A real Google client id is still in the test copy"; exit 1; fi
           echo "test copy of $REF at $SHA is ready"
 
       - uses: actions/configure-pages@v5
@@ -92,5 +91,5 @@ jobs:
           [ "${ok:-0}" = 1 ] || { echo "the published page has no TEST banner"; exit 1; }
           app="$(grep -o 'js/app.js?v=[^"]*' page.html | head -1)"
           curl -fsS -o app.js "${URL}${app}"
-          grep -q "dashApi: ''" app.js
+          grep -q "gmailClientId: ''" app.js
           echo "published and checked: $URL"
