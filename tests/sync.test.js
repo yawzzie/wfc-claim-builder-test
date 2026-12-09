@@ -1,0 +1,212 @@
+/* node tests/sync.test.js - Flow's sync (js/sync.js) talking to the inbox code (docs/inbox-accounts.gs + docs/inbox-sync.gs), run here with stand-ins for Google's
+   Drive, Properties, Cache and Utilities. Several "devices" share one inbox, the way a phone and a laptop do. */
+'use strict';
+const assert = require('assert');
+const crypto = require('crypto');
+const fs = require('fs');
+const vm = require('vm');
+const Sync = require('../js/sync.js');
+
+/* ---------- a stand-in for Google ---------- */
+const props = new Map(), cache = new Map();
+const signed = (buf) => Array.from(buf, (b) => (b > 127 ? b - 256 : b));
+const unsigned = (a) => Buffer.from(Array.from(a, (b) => (b < 0 ? b + 256 : b)));
+const web = (b64) => b64.replace(/\+/g, '-').replace(/\//g, '_');
+const blobOf = (buf, mime, name) => ({ name, getBytes: () => signed(buf), getDataAsString: () => buf.toString('utf8'), getContentType: () => mime || 'application/octet-stream' });
+class File {
+  constructor(name, buf, mime) { this.name = name; this.buf = buf; this.mime = mime; this.trashed = false; }
+  getBlob() { return blobOf(this.buf, this.mime, this.name); }
+  setContent(s) { this.buf = Buffer.from(s, 'utf8'); }
+  setTrashed(t) { this.trashed = t; }
+}
+const iter = (arr) => { let i = 0; return { hasNext: () => i < arr.length, next: () => arr[i++] }; };
+const folders = new Map();
+class Folder {
+  constructor(name) { this.name = name; this.id = 'F' + (folders.size + 1); this.files = []; this.subs = []; folders.set(this.id, this); }
+  getId() { return this.id; }
+  getFilesByName(n) { return iter(this.files.filter((f) => f.name === n && !f.trashed)); }
+  getFoldersByName(n) { return iter(this.subs.filter((f) => f.name === n)); }
+  createFolder(n) { const f = new Folder(n); this.subs.push(f); return f; }
+  createFile(a, content, mime) {
+    const f = typeof a === 'string' ? new File(a, Buffer.from(content, 'utf8'), mime) : new File(a.name, Buffer.from(a.getBytes().map((b) => (b < 0 ? b + 256 : b))), a.getContentType());
+    this.files.push(f); return f;
+  }
+}
+const sandbox = {
+  console, Date, MAX_FILE: 8 * 1024 * 1024,
+  fail_: (m, code) => { const e = new Error(m); e.userMessage = m; e.code = code || 400; return e; },
+  PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (props.has(k) ? props.get(k) : null), setProperty: (k, v) => props.set(k, String(v)), deleteProperty: (k) => props.delete(k), getProperties: () => Object.fromEntries(props) }) },
+  CacheService: { getScriptCache: () => ({ get: (k) => (cache.has(k) ? cache.get(k) : null), put: (k, v) => cache.set(k, v), remove: (k) => cache.delete(k) }) },
+  LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+  DriveApp: { createFolder: (n) => new Folder(n), getFolderById: (id) => { if (!folders.has(id)) throw new Error('no folder'); return folders.get(id); } },
+  Utilities: {
+    sleep() {}, getUuid: () => crypto.randomUUID(), Charset: { UTF_8: 'UTF_8' },
+    newBlob: (v, mime, name) => blobOf(typeof v === 'string' ? Buffer.from(v, 'utf8') : unsigned(v), mime, name),
+    computeHmacSha256Signature: (v, k) => {
+      if (typeof v !== typeof k) throw new Error('Apps Script takes (string, string) or (bytes, bytes), not a mix');
+      return signed(crypto.createHmac('sha256', typeof k === 'string' ? k : unsigned(k)).update(typeof v === 'string' ? v : unsigned(v)).digest());
+    },
+    base64Encode: (b) => (typeof b === 'string' ? Buffer.from(b) : unsigned(b)).toString('base64'),
+    base64Decode: (s) => signed(Buffer.from(s, 'base64')),
+    base64EncodeWebSafe: (v) => web(Buffer.from(v).toString('base64')),
+    base64DecodeWebSafe: (s) => signed(Buffer.from(s.replace(/-/g, '+').replace(/_/g, '/'), 'base64')),
+  },
+};
+vm.createContext(sandbox);
+for (const f of ['inbox-accounts.gs', 'inbox-sync.gs']) vm.runInContext(fs.readFileSync(__dirname + '/../docs/' + f, 'utf8'), sandbox);
+const plain = (v) => JSON.parse(JSON.stringify(v));
+/* what route_ does: run one action, answer { ok:false, error, code } for a refusal */
+function serve(body) {
+  const fn = { login: 'login_', sync: 'sync_', syncPhotoPut: 'syncPhotoPut_', syncPhotoGet: 'syncPhotoGet_' }[body.action];
+  try { return plain(sandbox[fn](plain(body))); } catch (e) { if (!e.userMessage) throw e; return { ok: false, error: e.userMessage, code: e.code }; }
+}
+const adminMake = (email, name) => sandbox.adminAccounts_({ action: 'adminCreateAccount', email, name, password: 'long-enough-1' }, sandbox.PropertiesService.getScriptProperties());
+const signIn = (email) => serve({ action: 'login', email, password: 'long-enough-1' }).token;
+
+/* ---------- a device: its own storage, its own clock, one inbox ---------- */
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function device(email, skew = 0) {
+  const store = new Map(), contacts = new Map(), email_ = email;
+  const ls = { get: (k) => (store.has(k) ? JSON.parse(store.get(k)) : null), set: (k, v) => store.set(k, JSON.stringify(v)) };
+  const copy = (r) => Object.assign({}, r);
+  const io = {
+    all: async () => [...contacts.values()].map(copy), get: async (id) => (contacts.has(id) ? copy(contacts.get(id)) : undefined),
+    put: async (rec) => { contacts.set(rec.id, copy(rec)); }, del: async (id) => { contacts.delete(id); },
+    toB64: async (b) => Buffer.from(b.data).toString('base64'), fromB64: (b64, mime) => ({ type: mime, data: Buffer.from(b64, 'base64').toString() }),
+  };
+  const d = {
+    ls, contacts, token: signIn(email), meta: {}, wire: true,
+    adapters: [
+      Sync.arrayAdapter('quotes', () => 'quo-list:' + email, ls), Sync.arrayAdapter('qclients', () => 'quo-clients:' + email, ls),
+      Sync.singleAdapter('qsettings', () => 'quo-settings:' + email, ls), Sync.singleAdapter('profile', () => 'cards-me:' + email, ls),
+      Sync.contactsAdapter(io, () => email_),
+    ],
+    q: () => ls.get('quo-list:' + email) || [],
+    /* what the app does when something is written: note the change now, with the time of the edit */
+    async mark() { d.meta.offset = Number(d.meta.offset) || 0; await Sync.detect(d.adapters, d.meta, () => Date.now() + skew + d.meta.offset); },
+    async sync() {
+      const post = async (body) => { const r = serve(Object.assign({ token: d.token }, body)); if (!r.ok) { const e = new Error(r.error); e.code = r.code; throw e; } return r; };
+      const r = await Sync.run({ adapters: d.adapters, meta: d.meta, post, now: () => Date.now() + skew });
+      d.meta = r.meta; return r;
+    },
+  };
+  return d;
+}
+const quote = (no, total) => ({ status: 'draft', quo_no: no, date: '2026-12-09', total, created: '2026-12-09T01:00:00Z', data: { quo_no: no, items: [{ desc: 'Item ' + no, qty: 1 }] } });
+
+(async () => {
+  adminMake('sarah@wfc.com', 'Sarah'); adminMake('amy@wfc.com', 'Amy');
+
+  // ---- a phone with data goes first; a laptop then gets all of it ----
+  const phone = device('sarah@wfc.com'), laptop = device('sarah@wfc.com');
+  phone.ls.set('quo-list:sarah@wfc.com', [Object.assign({ id: 1 }, quote('Q-1', 100)), Object.assign({ id: 2 }, quote('Q-2', 200))]);
+  phone.ls.set('quo-clients:sarah@wfc.com', [{ id: 1, name: 'Fujimoto Co', code: 'FJ' }]);
+  phone.ls.set('cards-me:sarah@wfc.com', { name: 'Sarah Lim', phone: '012' });
+  phone.ls.set('quo-settings:sarah@wfc.com', { quo_seq: '5', company: 'WFC' });
+  phone.contacts.set('c-1', { id: 'c-1', owner: 'sarah@wfc.com', name: 'Elaine Soh', company: 'Yoshitec', photo: { type: 'image/jpeg', data: 'front-bytes' } });
+  let r = await phone.sync(); assert.ok(r.pushed >= 6, 'everything is sent the first time: ' + r.pushed);
+  // the laptop has its own quotation counter: its first quotation is also "id 1"
+  laptop.ls.set('quo-list:sarah@wfc.com', [Object.assign({ id: 1 }, quote('Q-LAP', 999))]);
+  r = await laptop.sync();
+  assert.deepStrictEqual(laptop.q().map((x) => x.quo_no).sort(), ['Q-1', 'Q-2', 'Q-LAP'], 'both devices\' quotations are kept, even with the same local number');
+  assert.strictEqual(new Set(laptop.q().map((x) => x.id)).size, 3, 'each has its own number on this device');
+  assert.deepStrictEqual(laptop.ls.get('cards-me:sarah@wfc.com'), { name: 'Sarah Lim', phone: '012' });
+  assert.strictEqual(laptop.ls.get('quo-clients:sarah@wfc.com')[0].name, 'Fujimoto Co');
+  assert.strictEqual(laptop.contacts.get('c-1').name, 'Elaine Soh');
+  assert.strictEqual(laptop.contacts.get('c-1').photo.data, 'front-bytes', 'the card photo came across');
+  assert.strictEqual(laptop.contacts.get('c-1').owner, 'sarah@wfc.com');
+  await phone.sync(); assert.strictEqual(phone.q().length, 3, 'the phone gets the laptop\'s quotation');
+
+  // ---- nothing changed: nothing is sent, nothing comes back (no ping-pong) ----
+  for (const dev of [phone, laptop, phone, laptop]) { r = await dev.sync(); assert.deepStrictEqual([r.pushed, r.pulled], [0, 0], 'settled'); }
+
+  // ---- an edit on one device reaches the other; a delete too ----
+  await sleep(5);
+  const ql = laptop.q(); ql.find((x) => x.quo_no === 'Q-1').total = 150; laptop.ls.set('quo-list:sarah@wfc.com', ql);
+  await laptop.sync(); r = await phone.sync(); assert.strictEqual(phone.q().find((x) => x.quo_no === 'Q-1').total, 150);
+  phone.ls.set('quo-list:sarah@wfc.com', phone.q().filter((x) => x.quo_no !== 'Q-2'));
+  await phone.sync(); await laptop.sync(); assert.deepStrictEqual(laptop.q().map((x) => x.quo_no).sort(), ['Q-1', 'Q-LAP'], 'the delete reaches the other device');
+  for (const dev of [phone, laptop]) { r = await dev.sync(); assert.deepStrictEqual([r.pushed, r.pulled], [0, 0]); }
+
+  // ---- both edit the same item before syncing: the later edit wins, on both ----
+  await sleep(5);
+  let a = phone.q(); a.find((x) => x.quo_no === 'Q-1').total = 111; phone.ls.set('quo-list:sarah@wfc.com', a); await phone.mark();
+  await sleep(60);
+  let b = laptop.q(); b.find((x) => x.quo_no === 'Q-1').total = 222; laptop.ls.set('quo-list:sarah@wfc.com', b); await laptop.mark();
+  await laptop.sync(); await phone.sync(); await laptop.sync();
+  assert.strictEqual(phone.q().find((x) => x.quo_no === 'Q-1').total, 222, 'the later edit (laptop) wins');
+  assert.strictEqual(laptop.q().find((x) => x.quo_no === 'Q-1').total, 222);
+  // ...whichever device happens to sync first: it is the time of the edit that counts (a phone that was offline all day does not overwrite a later edit)
+  await sleep(5);
+  a = phone.q(); a.find((x) => x.quo_no === 'Q-1').total = 333; phone.ls.set('quo-list:sarah@wfc.com', a); await phone.mark();
+  await sleep(60);
+  b = laptop.q(); b.find((x) => x.quo_no === 'Q-1').total = 444; laptop.ls.set('quo-list:sarah@wfc.com', b); await laptop.mark();
+  await sleep(60); await phone.sync(); await laptop.sync(); await phone.sync();      // the phone, which edited FIRST, syncs first and then last
+  assert.strictEqual(phone.q().find((x) => x.quo_no === 'Q-1').total, 444, 'the edit made later wins, not the sync made later');
+  assert.strictEqual(laptop.q().find((x) => x.quo_no === 'Q-1').total, 444);
+
+  // ---- a clock that is 10 minutes fast does not win unfairly: it learns the inbox's time at its first visit ----
+  const fast = device('sarah@wfc.com', 10 * 60 * 1000); await fast.sync();
+  await sleep(5); a = phone.q(); a.find((x) => x.quo_no === 'Q-1').total = 666; phone.ls.set('quo-list:sarah@wfc.com', a); await phone.mark(); await phone.sync();
+  await sleep(60); b = fast.q(); b.find((x) => x.quo_no === 'Q-1').total = 777; fast.ls.set('quo-list:sarah@wfc.com', b); await fast.mark(); await fast.sync();   // really later
+  await phone.sync(); assert.strictEqual(phone.q().find((x) => x.quo_no === 'Q-1').total, 777, 'really-later wins');
+  await sleep(60); a = phone.q(); a.find((x) => x.quo_no === 'Q-1').total = 888; phone.ls.set('quo-list:sarah@wfc.com', a); await phone.mark(); await phone.sync();
+  await fast.sync(); assert.strictEqual(fast.q().find((x) => x.quo_no === 'Q-1').total, 888, 'and a fast clock does not keep winning');
+
+  // ---- single objects (profile, company details): the newest save wins as a whole ----
+  await sleep(5); laptop.ls.set('cards-me:sarah@wfc.com', { name: 'Sarah Lim', phone: '999', title: 'Manager' }); await laptop.sync(); await phone.sync();
+  assert.deepStrictEqual(phone.ls.get('cards-me:sarah@wfc.com'), { name: 'Sarah Lim', phone: '999', title: 'Manager' });
+
+  // ---- clients: an edit, a second photo, and a delete ----
+  await sleep(5);
+  const c = phone.contacts.get('c-1'); c.notes = 'likes robots'; c.back = { type: 'image/jpeg', data: 'back-bytes' }; phone.contacts.set('c-1', c);
+  await phone.sync(); await laptop.sync();
+  assert.strictEqual(laptop.contacts.get('c-1').notes, 'likes robots');
+  assert.strictEqual(laptop.contacts.get('c-1').back.data, 'back-bytes', 'the back of the card came across');
+  for (const dev of [phone, laptop, phone]) { r = await dev.sync(); assert.deepStrictEqual([r.pushed, r.pulled], [0, 0], 'photos do not bounce'); }
+  await sleep(5); laptop.contacts.delete('c-1'); await laptop.sync(); await phone.sync();
+  assert.strictEqual(phone.contacts.has('c-1'), false, 'a deleted client goes from every device');
+  const myFolder = [...folders.values()].find((f) => f.name === 'sarah@wfc.com');
+  assert.deepStrictEqual(myFolder.files.filter((f) => !f.trashed).map((f) => f.name), ['data.json'], 'and its photos are removed from Drive');
+
+  // ---- a device that lost its local data (but kept its sync record) gets everything back instead of deleting it everywhere ----
+  laptop.ls.set('quo-list:sarah@wfc.com', laptop.q().concat([Object.assign({ id: 50 }, quote('Q-X', 1)), Object.assign({ id: 51 }, quote('Q-Y', 2))])); await laptop.sync(); await phone.sync();
+  const before = laptop.q().length; assert.ok(before >= 3);
+  laptop.ls.set('quo-list:sarah@wfc.com', []);
+  r = await laptop.sync(); assert.strictEqual(laptop.q().length, before, 'restored from the cloud');
+  await phone.sync(); assert.strictEqual(phone.q().length, before, 'and nothing was deleted on the other device');
+
+  // ---- a new device signs in later: it gets everything ----
+  const tablet = device('sarah@wfc.com'); await tablet.sync();
+  assert.strictEqual(tablet.q().length, before); assert.strictEqual(tablet.ls.get('quo-clients:sarah@wfc.com').length, 1);
+
+  // ---- people are kept apart ----
+  const amy = device('amy@wfc.com'); await amy.sync();
+  assert.deepStrictEqual([amy.q().length, amy.ls.get('cards-me:amy@wfc.com')], [0, null], 'Amy sees none of Sarah\'s data');
+  amy.ls.set('quo-list:amy@wfc.com', [Object.assign({ id: 1 }, quote('A-1', 5))]); await amy.sync(); await phone.sync();
+  assert.ok(!phone.q().some((x) => x.quo_no === 'A-1'), 'and Sarah none of Amy\'s');
+  const amyFolder = [...folders.values()].find((f) => f.name === 'amy@wfc.com'); assert.ok(amyFolder, 'each person has a folder');
+  // somebody else's session cannot be pointed at another person's folder: the folder comes from the token
+  assert.strictEqual(serve({ action: 'sync', token: amy.token, since: 0, push: {}, email: 'sarah@wfc.com' }).pull.quotes.length, 1);
+
+  // ---- bad requests are refused ----
+  assert.strictEqual(serve({ action: 'sync', token: 'nope', push: {} }).code, 401, 'no session, no sync');
+  assert.strictEqual(serve({ action: 'syncPhotoGet', token: phone.token, id: '../x', which: 'front' }).ok, false);
+  assert.strictEqual(serve({ action: 'syncPhotoGet', token: phone.token, id: 'nothing-here', which: 'front' }).code, 404);
+  const big = { action: 'sync', token: phone.token, since: 0, push: { quotes: [{ uid: 'big', at: Date.now(), doc: { x: 'y'.repeat(500000) } }] } };
+  assert.match(serve(big).error, /too big/);
+  assert.strictEqual(serve({ action: 'sync', token: phone.token, since: 0, push: { evil: [{ uid: 'a', at: 1, doc: {} }] } }).ok, true, 'an unknown collection is ignored');
+
+  // ---- turned-off account: sync stops with a 401 ----
+  sandbox.adminAccounts_({ action: 'adminSetAccount', email: 'amy@wfc.com', status: 'off' }, sandbox.PropertiesService.getScriptProperties());
+  await assert.rejects(amy.sync(), (e) => e.code === 401);
+
+  // ---- a failed sync changes nothing here: the next one carries on ----
+  const flaky = device('sarah@wfc.com'); await flaky.sync();
+  flaky.ls.set('quo-list:sarah@wfc.com', flaky.q().concat([Object.assign({ id: 99 }, quote('F-1', 1))]));
+  const keep = JSON.stringify(flaky.meta); const tok = flaky.token; flaky.token = 'broken';
+  await assert.rejects(flaky.sync()); assert.strictEqual(JSON.stringify(flaky.meta), keep, 'the sync record is untouched by a failed run');
+  flaky.token = tok; r = await flaky.sync(); assert.strictEqual(r.pushed, 1); await phone.sync(); assert.ok(phone.q().some((x) => x.quo_no === 'F-1'));
+
+  console.log('sync.test.js: all checks passed');
+})().catch((e) => { console.error(e); process.exit(1); });

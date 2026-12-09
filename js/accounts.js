@@ -102,7 +102,10 @@
   const me = (api, token) => post(api, { action: 'me', token });
   const changePassword = (api, token, oldPassword, newPassword) => post(api, { action: 'changePassword', token, oldPassword, newPassword });
 
-  const api = { send, ping, seen, remind, admin, login, me, changePassword, leaveDays, MAX_FILE };
+  // keeping a person's clients and quotations the same on every device (js/sync.js): body = { action: 'sync' | 'syncPhotoPut' | 'syncPhotoGet', ... }
+  const sync = (api, token, body) => post(api, Object.assign({ token }, body));
+
+  const api = { send, ping, seen, remind, admin, login, me, changePassword, sync, leaveDays, MAX_FILE };
   root.Accounts = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

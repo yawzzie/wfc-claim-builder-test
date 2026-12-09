@@ -15,7 +15,7 @@
   /* ---------- kept on this device ---------- */
   const owner = () => ((root.Auth && root.Auth.get()) || {}).email || '';
   const read = (k, fallback) => { try { const v = JSON.parse(root.localStorage.getItem(k)); return v == null ? fallback : v; } catch (e) { return fallback; } };
-  const write = (k, v) => { try { root.localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
+  const write = (k, v) => { try { root.localStorage.setItem(k, JSON.stringify(v)); if (root.FlowSync) root.FlowSync.soon(); return true; } catch (e) { return false; } };
   const KL = () => 'quo-list:' + owner(), KC = () => 'quo-clients:' + owner(), KS = () => 'quo-settings:' + owner();
   const load = () => { S.list = read(KL(), []).filter((q) => q && q.data); S.clients = read(KC(), []).filter((c) => c && c.name); S.set = Q.withDefaults(read(KS(), {})); if (prof().name) S.set.signer = prof().name; };
   const rec = (id) => S.list.find((q) => q.id === Number(id));
@@ -474,6 +474,14 @@
     else if (S.id && !rec(S.id)) S.id = null;
     fillForm();                                                    // the form is drawn from S.d, so a half-filled quotation is left as it was
   }
+
+  // another device changed something: take it in without touching the form that is being typed in
+  root.addEventListener('flow-synced', () => {
+    if (!view.firstChild || !$('#qtClient')) return;
+    const v = $('#qtClient').value; load();
+    $('#qtClient').innerHTML = clientOpts(); $('#qtClient').value = clientById(v) ? v : '';
+    renderList();
+  });
 
   root.Quotes = { show };
 })(typeof self !== 'undefined' ? self : globalThis);

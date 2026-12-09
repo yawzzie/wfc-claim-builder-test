@@ -113,10 +113,18 @@ Use an empty string for anything that is not on the card or cannot be read. Neve
     try {
       await tx('readwrite', (s) => s.put(c));
       if (root.navigator.storage && root.navigator.storage.persist) root.navigator.storage.persist().catch(() => {});
-      await load(); return true;
+      await load(); nudge(); return true;
     } catch (e) { say('Could not save on this device: ' + ((e && e.message) || e)); return false; }
   }
   const contact = (id) => S.list.find((c) => c.id === id);
+  const nudge = () => { if (root.FlowSync) root.FlowSync.soon(); };            // a change was made: sync a moment later
+  /* for js/sync.js: this person's contacts, straight from the database (the sync never goes through the screens' own list) */
+  const syncIO = {
+    all: async () => { const me = owner(); return ((await tx('readonly', (s) => s.getAll())) || []).filter((c) => (c.owner || '') === me || (!c.owner && me)); },
+    get: (id) => tx('readonly', (s) => s.get(id)),
+    put: (rec) => tx('readwrite', (s) => s.put(rec)),
+    del: (id) => tx('readwrite', (s) => s.delete(id)),
+  };
 
   const ME = () => 'cards-me:' + owner();
   function me() {
@@ -363,7 +371,7 @@ Use an empty string for anything that is not on the card or cannot be read. Neve
       if ($('#cdDone')) $('#cdDone').onclick = async () => { if (await save(Object.assign({}, c, { done: true }))) render(); };
       $('#cdDel').onclick = async () => {
         if (!root.confirm(`Delete ${c.name || 'this client'}? This cannot be undone.`)) return;
-        try { await tx('readwrite', (s) => s.delete(c.id)); await load(); go('home'); } catch (e) { say('Could not delete: ' + ((e && e.message) || e)); }
+        try { await tx('readwrite', (s) => s.delete(c.id)); await load(); nudge(); go('home'); } catch (e) { say('Could not delete: ' + ((e && e.message) || e)); }
       };
     },
 
@@ -374,6 +382,7 @@ Use an empty string for anything that is not on the card or cannot be read. Neve
         <form class="cd-form" id="cdPw"><label class="f">Current password<input type="password" name="old" autocomplete="current-password"></label>
           <label class="f">New password (at least 8 characters)<input type="password" name="next" autocomplete="new-password"></label>
           <div class="cd-actions cd-wide"><button class="ghost">Change password</button></div></form>` : '';
+      const syncHtml = canPw && root.FlowSync ? '<h3 class="cd-h3">Sync</h3><p class="muted" id="cdSyncNote"></p><div class="cd-actions"><button class="ghost" type="button" id="cdSyncNow">Sync now</button></div>' : '';
       view.innerHTML = page('Your details', 'Used in the message you send.',
         `<form class="cd-form">
           ${field('Your name', 'name', p.name, 'required')}
@@ -387,13 +396,13 @@ Use an empty string for anything that is not on the card or cannot be read. Neve
         <h3 class="cd-h3">Meeting alerts</h3>
         <p class="muted">${!N ? 'Put Flow on your home screen to allow alerts.' : N.permission === 'granted' ? 'Alerts are on: 1 hour before a meeting, while Flow is open.' : N.permission === 'denied' ? 'Notifications are blocked for Flow in this phone or browser.' : 'Get an alert 1 hour before a meeting, while Flow is open. For alerts when it is closed, add the meeting to your calendar.'}</p>
         ${N && N.permission === 'default' ? '<div class="cd-actions"><button class="ghost" type="button" id="cdNotify">Turn on alerts</button></div>' : ''}
-        ${pwHtml}`);
+        ${pwHtml}${syncHtml}`);
       /* these details are opened from the account menu, not from Clients, so back and Save return to the Home page */
       const toHome = () => { S.screen = 'home'; S.id = null; root.location.hash = '#/home'; };
       const bb = $('.cd-backbtn'); bb.removeAttribute('data-go'); bb.setAttribute('aria-label', 'Back to home'); bb.title = 'Home'; bb.onclick = toHome;
       $('form').onsubmit = (e) => {
         e.preventDefault();
-        try { root.localStorage.setItem(ME(), JSON.stringify(formData(e.target))); toHome(); } catch (x) { say('Could not save on this device.'); }
+        try { root.localStorage.setItem(ME(), JSON.stringify(formData(e.target))); nudge(); toHome(); } catch (x) { say('Could not save on this device.'); }
       };
       if (canPw) $('#cdPw').onsubmit = async (e) => {
         e.preventDefault();
@@ -407,6 +416,15 @@ Use an empty string for anything that is not on the card or cannot be read. Neve
         } catch (x) { const t = String((x && x.message) || x); say(t.charAt(0).toUpperCase() + t.slice(1)); }
         btn.disabled = false;
       };
+      if (syncHtml) {
+        const note = $('#cdSyncNote'), btn = $('#cdSyncNow'), FS = root.FlowSync;
+        const paint = () => {
+          const st = FS.status(), t = st.last ? new Date(st.last).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+          note.textContent = 'Your clients, quotations and details are kept in the company Drive and are the same on every device you sign in on. ' + (st.error ? 'The last try did not work: ' + st.error + '.' : t ? 'Last synced at ' + t + '.' : 'Not synced yet.');
+        };
+        paint();
+        btn.onclick = async () => { btn.disabled = true; note.textContent = 'Syncing…'; await FS.now(); paint(); btn.disabled = false; if (!FS.status().error && root.Tip) root.Tip.toast('Synced.', 'ok'); };
+      }
       if ($('#cdNotify')) $('#cdNotify').onclick = () => N.requestPermission().then(() => { render(); remind(); });
     },
   };
@@ -509,5 +527,8 @@ Use an empty string for anything that is not on the card or cannot be read. Neve
   /* for Settings (js/app.js): open "Your details and alerts" */
   async function openMe() { await show(); S.screen = 'me'; S.id = null; render(); root.scrollTo(0, 0); }
 
-  return Object.assign({ show, addFiles, stats, openMe, profile: me }, pure);
+  // another device changed something: take it in (the list on this screen, if it is the one showing)
+  root.addEventListener('flow-synced', async () => { try { await load(); } catch (e) { return; } if (S.screen === 'home' && view.firstChild && !view.hidden) render(); });
+
+  return Object.assign({ show, addFiles, stats, openMe, profile: me, syncIO }, pure);
 });

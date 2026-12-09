@@ -676,6 +676,8 @@
     $('#whoEmail').textContent = email || 'Not signed in';
     $('#btnSignOut span').textContent = email ? 'Sign out' : 'Sign in';
     applyUser();
+    window.FlowAuthLost = () => { try { sessionStorage.setItem('wfc-login-note', '1'); } catch (x) { /* no storage */ } Draft.flush(draftSnapshot); Auth.signOut(); location.reload(); };
+    if (S.user && S.user.provider === 'account' && window.FlowSync) FlowSync.start();
     if (S.user && S.user.provider === 'account' && S.user.token && dashApi()) {
       Accounts.me(dashApi(), S.user.token).catch((e) => {         // a kept session is checked quietly: if the account was turned off or the password changed, ask to sign in again
         if (e && e.code === 401) { try { sessionStorage.setItem('wfc-login-note', '1'); } catch (x) { /* no storage */ } Draft.flush(draftSnapshot); Auth.signOut(); location.reload(); }
