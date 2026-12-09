@@ -50,7 +50,7 @@
   cfg.fromEmail = ''; cfg.toEmail = DEFAULTS.toEmail;      // ignore anything an earlier version saved
   const gmailClientId = () => String(cfg.gmailClientId || DEFAULTS.gmailClientId || '').trim();
   const dashApi = () => String(cfg.dashApi || DEFAULTS.dashApi || '').trim();
-  window.FlowDashApi = dashApi;                 // for the admin page (js/admin.js)
+  window.FlowDashApi = dashApi;                 // for js/sync.js
   // the demo launcher opens this page with ?dash=http://localhost:8787/api. Only a localhost address is accepted, so a link from someone else can never point claims at another server
   (function () {
     const q = new URLSearchParams(location.search).get('dash');
@@ -59,7 +59,6 @@
   })();
   // who the email is from and who gets it are chosen fresh on every visit: sender blank (pick from the list), receiver the accountant
   const saveCfg = () => store.set('wfc-claim-cfg', Object.assign({}, cfg, { fromEmail: '', toEmail: '' }));
-  window.FlowSetDashApi = (u) => { cfg.dashApi = String(u || '').trim(); saveCfg(); };      // for the admin page, on a copy that has no built-in inbox address (js/admin.js)
 
   const S = {
     tng: null, overrides: new Map(), other: [], edits: { toll: {}, parking: {} },     // edits = values typed over the calculated toll / parking line
@@ -691,18 +690,11 @@
   function wireLogin() {
     const msg = (text, bad) => { const m = $('#loginMsg'); m.textContent = text || ''; m.classList.toggle('bad', !!bad); };
     try { if (sessionStorage.getItem('wfc-login-note')) { sessionStorage.removeItem('wfc-login-note'); msg('Your sign-in has ended. Please sign in again.', true); } } catch (e) { /* no storage */ }
-    const busy = (on) => ['#btnGoogle', '#btnMicrosoft', '#btnNoLogin', '#btnSignIn'].forEach((id) => { $(id).disabled = on; });
+    const busy = (on) => { $('#btnSignIn').disabled = on; };
     const done = (user) => {
       Auth.set(user, $('#keepSignedIn').checked); S.user = user; unlock(); renderSteps();
       ['claim', 'leave'].forEach((k) => { if (S.packs[k]) renderPack(k); });
       msg('');
-    };
-    const attempt = (start, opening) => {
-      msg(opening); busy(true);                  // start() must run in this same click: it opens the sign-in popup
-      let p;
-      try { p = start(); } catch (e) { p = Promise.reject(e); }
-      const hint = window.Pwa && Pwa.standalone() && Pwa.isIos() ? ' If Google\'s window did not open, tap "Continue without signing in": everything still works.' : '';
-      p.then(done, (e) => msg(String((e && e.message) || e) + hint, true)).then(() => busy(false));
     };
     // email and password: the admin makes the accounts (the admin page); the company inbox checks them
     $('#loginForm').addEventListener('submit', async (e) => {
@@ -710,7 +702,7 @@
       const email = $('#loginEmail').value.trim(), pw = $('#loginPw').value;
       if (!email || !pw) { msg('Enter your email and your password.', true); return; }
       const api = dashApi();
-      if (!api) { msg('This copy of Flow has no company inbox address, so passwords cannot be checked. Use "Other ways to sign in".', true); return; }
+      if (!api) { msg('This copy of Flow has no company inbox address, so passwords cannot be checked.', true); return; }
       msg('Signing in…'); busy(true);
       try {
         const r = await Accounts.login(api, email, pw);
@@ -721,16 +713,6 @@
       }
       busy(false);
     });
-    $('#btnGoogle').addEventListener('click', () => {
-      if (!gmailClientId()) { msg('Google sign-in is not set up yet. Use "Continue without signing in" for now.', true); return; }
-      attempt(() => Gmail.identify(gmailClientId()), 'Opening Google…');
-    });
-    $('#btnMicrosoft').addEventListener('click', () => {
-      // no Microsoft app registered: Outlook people still get the email file with the zip attached, which opens in their own Outlook
-      if (!msClientId()) { done({ provider: 'microsoft', email: '', name: '' }); return; }
-      attempt(() => Outlook.signIn(msClientId()), 'Opening Microsoft…');
-    });
-    $('#btnNoLogin').addEventListener('click', () => { const u = { provider: 'none', email: '', name: '' }; Auth.set(u, $('#keepSignedIn').checked); S.user = u; unlock(); renderSteps(); });
     // "Keep me signed in on this device": ticked the first time, then as the person left it
     const keep = $('#keepSignedIn'); keep.checked = Auth.keepPref();
     keep.addEventListener('change', () => Auth.setKeepPref(keep.checked));
@@ -746,9 +728,7 @@
       if (S.user && S.user.email && !window.confirm('Sign out?\n\nYour unfinished claim stays on this device.')) return;
       Draft.flush(draftSnapshot); Auth.signOut(); location.reload();
     });
-    // the sign-in script and the popup have to be ready before the click
-    if (gmailClientId()) Gmail.preload().catch(() => {});
-    if (msClientId()) Outlook.preload(msClientId()).catch((e) => msg(String((e && e.message) || e), true));
+    if (gmailClientId()) Gmail.preload().catch(() => {});          // so "Create Gmail draft" can open Google's window straight from a click
   }
 
   /* a light-yellow outline on every box that still waits for the person, so it is clear where to type */
@@ -2333,7 +2313,10 @@
     $('#btnClearAll').addEventListener('click', clearAll);
     $('#btnBuild').addEventListener('click', buildPack);
     $('#btnSettings').addEventListener('click', () => { location.hash = '#/sales/cards'; setTimeout(() => { if (window.Cards) Cards.openMe(); }, 50); });      // the account menu's "Edit profile"; the old settings are on the admin page
-    window.FlowOpenSettings = openSettings;
+    // the old settings dialog is in no menu (the admin looks after it): the address #/settings opens it, and the address goes back to where the person was
+    let before = location.hash && location.hash !== '#/settings' ? location.hash : '#/home';
+    const settingsRoute = () => { if (location.hash === '#/settings') { location.hash = before; if (S.user) openSettings(); } else if (location.hash) before = location.hash; };
+    window.addEventListener('hashchange', settingsRoute); settingsRoute();
     $('#sLocChange').addEventListener('click', changeFolder);
     $('#sLocForget').addEventListener('click', async () => { await Folder.forget(); refreshLoc(); });
     $('#sReset').addEventListener('click', () => { $('#sHol').value = TNG.DEFAULT_HOLIDAYS; });

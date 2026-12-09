@@ -94,7 +94,7 @@
   // claim reminders: { op: 'key' | 'join' | 'leave' | 'status', endpoint, name, email }
   const remind = (api, body) => post(api, Object.assign({ action: 'remind' }, body));
 
-  /* the admin actions (the admin page, js/admin.js): the inbox checks `code` itself; a wrong code, or an inbox without these actions, answers ok:false */
+  /* the admin actions (Flow does not use them now: the Flow Admin site has its own copy): the inbox checks `code` itself; a wrong code, or an inbox without these actions, answers ok:false */
   const admin = (api, action, code, body) => post(api, Object.assign({ action, code }, body));
 
   /* staff accounts (the admin makes them on the admin page): sign in with email and password, check a kept session, change the password */

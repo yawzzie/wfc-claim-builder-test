@@ -164,43 +164,37 @@ function fakeGraph(opts = {}) {
   globalThis.google = undefined;
   await assert.rejects(() => Gmail.identify('google-client'), /still loading/);
 
-  // ---- the memory of who signed in (this tab only) ----
-  assert.strictEqual(Auth.get(), null);
-  Auth.set(gu); assert.deepStrictEqual(Auth.get(), { provider: 'google', email: 'edward.wfcsystems@gmail.com', name: 'Edward', personal: false });
-  Auth.set({ provider: 'none' }); assert.deepStrictEqual(Auth.get(), { provider: 'none', email: '', name: '' });
-  Auth.set({ provider: 'microsoft', email: '', name: '' }); assert.deepStrictEqual(Auth.get(), { provider: 'microsoft', email: '', name: '', personal: false }, 'Outlook without a Microsoft sign-in is allowed (email file)');
-  store.set('wfc-login', '{"provider":"google"}'); assert.strictEqual(Auth.get(), null, 'a login without an email is not a login');
-  store.set('wfc-login', 'not json'); assert.strictEqual(Auth.get(), null);
-  Auth.set(who); Auth.signOut(); assert.strictEqual(Auth.get(), null);
-
-  // ---- an email-and-password account keeps its session token; without one (or without an email) it is not a login ----
+  // ---- the memory of who signed in: only an email-and-password account is a login ----
   const acct = { provider: 'account', email: 'sarah@wfc.com', name: 'Sarah Lim', token: 'T1' };
-  Auth.set(acct); assert.deepStrictEqual(Auth.get(), acct);
+  assert.strictEqual(Auth.get(), null);
+  Auth.set(acct); assert.deepStrictEqual(Auth.get(), acct, 'an account is a login');
   Auth.set({ provider: 'account', email: 'sarah@wfc.com', name: 'Sarah' }); assert.strictEqual(Auth.get(), null, 'no token: not a login');
   Auth.set({ provider: 'account', email: '', name: 'Sarah', token: 'T1' }); assert.strictEqual(Auth.get(), null, 'no email: not a login');
-  store.clear(); kept.clear();
-  Auth.set(acct, true); store.clear();
-  assert.deepStrictEqual(Auth.get(), acct, 'kept on this device too');
-  Auth.setToken('T2'); assert.strictEqual(Auth.get().token, 'T2'); store.clear(); assert.strictEqual(Auth.get().token, 'T2', 'the new token is kept on the device as well');
-  Auth.signOut(); assert.strictEqual(Auth.get(), null);
-  store.clear(); kept.clear();
+  // an older Google, Microsoft or "without signing in" login is not a login any more: the person is asked to sign in with an account
+  Auth.set(gu); assert.strictEqual(Auth.get(), null, 'a Google login is ignored');
+  Auth.set(who); assert.strictEqual(Auth.get(), null, 'a Microsoft login is ignored');
+  Auth.set({ provider: 'none' }); assert.strictEqual(Auth.get(), null, '"without signing in" is ignored');
+  store.set('wfc-login', 'not json'); assert.strictEqual(Auth.get(), null);
+  Auth.set(acct); Auth.signOut(); assert.strictEqual(Auth.get(), null);
 
-  // ---- "Keep me signed in": the next visit (a new tab) goes straight in, for 30 days, and only the name and email are kept ----
+  // ---- "Keep me signed in": the next visit (a new tab) goes straight in, for 30 days; an account keeps its token, never a password ----
   store.clear(); kept.clear();
   assert.strictEqual(Auth.keepPref(), true, 'ticked the first time');
   Auth.setKeepPref(false); assert.strictEqual(Auth.keepPref(), false); Auth.setKeepPref(true); assert.strictEqual(Auth.keepPref(), true);
-  Auth.set(gu, false); store.clear();
+  Auth.set(acct, false); store.clear();
   assert.strictEqual(Auth.get(), null, 'not ticked: a new tab asks again');
-  Auth.set(gu, true); store.clear();                                                      // a new tab on the same device
-  assert.deepStrictEqual(Auth.get(), { provider: 'google', email: 'edward.wfcsystems@gmail.com', name: 'Edward', personal: false }, 'ticked: a new tab is still signed in');
+  Auth.set(acct, true); store.clear();                                                    // a new tab on the same device
+  assert.deepStrictEqual(Auth.get(), acct, 'ticked: a new tab is still signed in');
   assert.ok(store.has('wfc-login'), 'and this tab remembers it too');
-  assert.deepStrictEqual(Object.keys(JSON.parse(kept.get('wfc-login-keep')).user).sort(), ['email', 'name', 'personal', 'provider'], 'only who they are is kept: no token, no password');
+  assert.deepStrictEqual(Object.keys(JSON.parse(kept.get('wfc-login-keep')).user).sort(), ['email', 'name', 'provider', 'token'], 'who they are and the session token: no password');
+  Auth.setToken('T2'); store.clear(); assert.strictEqual(Auth.get().token, 'T2', 'a new token (after a password change) is kept on the device as well');
   const real = Date.now; Date.now = () => real() + 29 * 864e5; store.clear(); assert.ok(Auth.get(), 'still in after 29 days'); Date.now = () => real() + 29 * 864e5 + 31 * 864e5; store.clear();
   assert.strictEqual(Auth.get(), null, 'after 30 days without a visit it asks again'); assert.strictEqual(kept.has('wfc-login-keep'), false, 'and the old memory is gone'); Date.now = real;
-  Auth.set({ provider: 'none' }, true); store.clear(); assert.deepStrictEqual(Auth.get(), { provider: 'none', email: '', name: '' }, '"continue without signing in" can be kept too');
-  Auth.set(gu, true); Auth.signOut(); store.clear(); assert.strictEqual(Auth.get(), null, 'Sign out forgets it on this device too');
+  Auth.set({ provider: 'none' }, true); store.clear(); assert.strictEqual(Auth.get(), null, '"continue without signing in" cannot be kept any more');
+  Auth.set(acct, true); Auth.signOut(); store.clear(); assert.strictEqual(Auth.get(), null, 'Sign out forgets it on this device too');
   assert.strictEqual(Auth.keepPref(), true, 'signing out leaves the tick box choice alone');
   kept.set('wfc-login-keep', 'garbage'); store.clear(); assert.strictEqual(Auth.get(), null, 'a damaged memory is ignored');
+
 
   console.log('login.test.js: all checks passed');
 })().catch((e) => { console.error(e); process.exit(1); });

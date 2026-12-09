@@ -12,7 +12,7 @@
     ['off', 'Off', 'Claude is never used and nothing is sent.'],
   ];
   /* the Claude panel is for the admin only: staff get Claude through the company connection and never see it. "Admin" here only decides what is
-     shown on this device (js/admin.js sets it); the inbox checks the admin code itself before it changes anything. */
+     shown on this device (nothing sets it now: the company key is looked after on the Flow Admin site). */
   const isAdmin = () => { try { return root.localStorage.getItem('flow-admin') === '1'; } catch (e) { return false; } };
   let dlg = null, busy = false, msg = '', msgBad = false, help = false, pending = false;
 

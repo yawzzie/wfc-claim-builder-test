@@ -2,9 +2,9 @@
    Added to the inbox's Code.gs (deployed as version 10). Needs no new setup beyond docs/inbox-admin.gs (the ADMIN_CODE script property).
 
    In route_, add to `known`:
-        login: login_, me: me_, changePassword: changePassword_, adminAccounts: admin_, adminCreateAccount: admin_, adminResetPassword: admin_, adminSetAccount: admin_
+        login: login_, me: me_, changePassword: changePassword_, adminAccounts: admin_, adminCreateAccount: admin_, adminResetPassword: admin_, adminSetAccount: admin_, adminChangeCode: admin_
    and to OPEN_ACTIONS (these check the password, the session or ADMIN_CODE themselves):
-        login: 1, me: 1, changePassword: 1, adminAccounts: 1, adminCreateAccount: 1, adminResetPassword: 1, adminSetAccount: 1
+        login: 1, me: 1, changePassword: 1, adminAccounts: 1, adminCreateAccount: 1, adminResetPassword: 1, adminSetAccount: 1, adminChangeCode: 1
    In admin_ (docs/inbox-admin.gs), right after  cache.remove('admin-fails');  add:
         if (ACC_ADMIN[b.action]) return adminAccounts_(b, props);
 
@@ -15,7 +15,7 @@
 var ACC_PREFIX = 'ACC:';
 var SESSION_DAYS = 30;
 var ACC_ROUNDS = 400;
-var ACC_ADMIN = { adminAccounts: 1, adminCreateAccount: 1, adminResetPassword: 1, adminSetAccount: 1 };
+var ACC_ADMIN = { adminAccounts: 1, adminCreateAccount: 1, adminResetPassword: 1, adminSetAccount: 1, adminChangeCode: 1 };
 
 function accEmail_(s) { return String(s || '').trim().toLowerCase(); }
 function accGet_(props, email) {
@@ -95,6 +95,13 @@ function accList_(props) {
   return out;
 }
 function adminAccounts_(b, props) {
+  if (b.action === 'adminChangeCode') {                       // the admin changes the admin code (admin_ has already checked the old one)
+    var nc = String(b.newCode == null ? '' : b.newCode);
+    if (nc.length < 10) throw fail_('Use at least 10 characters for the admin code.');
+    if (nc.length > 100) throw fail_('That admin code is too long.');
+    props.setProperty('ADMIN_CODE', nc);
+    return { ok: true };
+  }
   var email = accEmail_(b.email), a;
   if (b.action === 'adminCreateAccount') {
     if (!/^[^\s@]+@[^\s@]+$/.test(email)) throw fail_('Enter the email address they will sign in with.');

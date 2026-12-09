@@ -103,4 +103,10 @@ r = admin('adminSetAccount', { email: 'amy@wfc.com', status: 'removed' });
 assert.deepStrictEqual(r.accounts.map((a) => a.email), ['sarah@wfc.com']);
 throws(() => run('login_', { email: 'amy@wfc.com', password: 'sunny-day-123' }), /Wrong email or password/);
 
+// the admin changes the admin code: at least 10 characters, and it is only a setting of the script
+throws(() => admin('adminChangeCode', { newCode: 'short' }), /at least 10/);
+throws(() => admin('adminChangeCode', { newCode: 'x'.repeat(101) }), /too long/);
+assert.deepStrictEqual(admin('adminChangeCode', { newCode: 'a-long-new-admin-code' }), { ok: true });
+assert.strictEqual(props.getProperty('ADMIN_CODE'), 'a-long-new-admin-code');
+
 console.log('inbox-accounts.test.js: all checks passed');
