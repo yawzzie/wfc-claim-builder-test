@@ -54,11 +54,11 @@ const sandbox = {
   },
 };
 vm.createContext(sandbox);
-for (const f of ['inbox-accounts.gs', 'inbox-sync.gs', 'inbox-projects.gs']) vm.runInContext(fs.readFileSync(__dirname + '/../docs/' + f, 'utf8'), sandbox);
+for (const f of ['inbox-accounts.gs', 'inbox-sync.gs', 'inbox-projects.gs', 'inbox-appointments.gs']) vm.runInContext(fs.readFileSync(__dirname + '/../docs/' + f, 'utf8'), sandbox);
 const plain = (v) => JSON.parse(JSON.stringify(v));
 /* what route_ does: run one action, answer { ok:false, error, code } for a refusal */
 function serve(body) {
-  const fn = { login: 'login_', sync: 'sync_', syncPing: 'syncPing_', syncPhotoPut: 'syncPhotoPut_', syncPhotoGet: 'syncPhotoGet_', projects: 'projects_', projectSave: 'projects_', projectDelete: 'projects_', projectNote: 'projects_', projectTask: 'projects_' }[body.action];
+  const fn = { login: 'login_', sync: 'sync_', syncPing: 'syncPing_', syncPhotoPut: 'syncPhotoPut_', syncPhotoGet: 'syncPhotoGet_', projects: 'projects_', projectSave: 'projects_', projectDelete: 'projects_', projectNote: 'projects_', projectTask: 'projects_', appts: 'appts_', apptSave: 'appts_', apptReply: 'appts_', apptCancel: 'appts_' }[body.action];
   try { return plain(sandbox[fn](plain(body))); } catch (e) { if (!e.userMessage) throw e; return { ok: false, error: e.userMessage, code: e.code }; }
 }
 const adminMake = (email, name) => sandbox.adminAccounts_({ action: 'adminCreateAccount', email, name, password: 'long-enough-1' }, sandbox.PropertiesService.getScriptProperties());
@@ -291,6 +291,52 @@ const quote = (no, total) => ({ status: 'draft', quo_no: no, date: '2026-12-09',
   assert.strictEqual(pj('nope', 'projects').code, 401, 'no session, no projects');
   const root = [...folders.values()].find((f) => f.name === 'Flow data');
   assert.ok(root.files.some((f) => f.name === 'projects.json'), 'kept as one file in the Flow data folder');
+
+  // ---- appointments (docs/inbox-appointments.gs): the maker invites colleagues, they answer, the quick check tells them ----
+  adminMake('ann@wfc.com', 'Ann'); const ann = signIn('ann@wfc.com');
+  const ap = (token, action, extra) => serve(Object.assign({ action, token }, extra));
+  const inv = (token) => serve({ action: 'syncPing', token }).inv;
+  const stamp0 = { tech: inv(tech), ann: inv(ann) };
+  const at = Date.now() + 2 * 864e5;
+  r = ap(pm, 'apptSave', { appt: { id: 'appt-0001', title: ' Site visit ', when: at, place: 'Fujimoto office', remarks: 'Bring the floor plan.', invitees: ['TECH@wfc.com', 'pm@wfc.com', 'ghost@wfc.com', 'tech@wfc.com'] } });
+  assert.deepStrictEqual(r.appts[0].invitees.map((x) => [x.email, x.reply]), [['tech@wfc.com', 'pending']], 'invitees are real accounts, once each, never the maker');
+  assert.deepStrictEqual([r.appts[0].title, r.appts[0].by, r.me], ['Site visit', 'pm@wfc.com', 'pm@wfc.com']);
+  assert.notStrictEqual(inv(tech), stamp0.tech, 'the invitee\'s quick check has a new stamp, so their Flow fetches the appointments');
+  assert.strictEqual(inv(ann), stamp0.ann, 'someone not invited is not disturbed');
+  assert.deepStrictEqual(ap(ann, 'appts').appts, [], 'and does not see it');
+  assert.strictEqual(ap(tech, 'appts').appts[0].remarks, 'Bring the floor plan.', 'the invitee sees it, remarks included');
+  assert.match(ap(pm, 'apptSave', { appt: { id: 'appt-0002', title: 'X', when: at, invitees: [] } }).error, /at least one/);
+  assert.match(ap(pm, 'apptSave', { appt: { id: 'appt-0002', title: ' ', when: at, invitees: ['tech@wfc.com'] } }).error, /title/);
+  assert.match(ap(pm, 'apptSave', { appt: { id: 'appt-0002', title: 'X', when: 'soon', invitees: ['tech@wfc.com'] } }).error, /date and time/);
+  // answering
+  assert.strictEqual(ap(ann, 'apptReply', { id: 'appt-0001', reply: 'yes' }).code, 404, 'nobody answers an invitation they did not get');
+  assert.strictEqual(ap(pm, 'apptReply', { id: 'appt-0001', reply: 'yes' }).code, 403, 'the maker does not answer their own');
+  assert.match(ap(tech, 'apptReply', { id: 'appt-0001', reply: 'maybe' }).error, /Going/);
+  const pmStamp = inv(pm);
+  r = ap(tech, 'apptReply', { id: 'appt-0001', reply: 'yes' });
+  assert.strictEqual(r.appts[0].invitees[0].reply, 'yes');
+  assert.notStrictEqual(inv(pm), pmStamp, 'the maker hears about the answer');
+  // changes: only the maker; the same time keeps the answers, a new time asks again; adding Ann tells Ann
+  assert.strictEqual(ap(tech, 'apptSave', { appt: { id: 'appt-0001', title: 'Mine now', when: at, invitees: ['pm@wfc.com'] } }).code, 403);
+  r = ap(pm, 'apptSave', { appt: { id: 'appt-0001', title: 'Site visit', when: at, place: 'Fujimoto office', remarks: 'Bring the floor plan and the quote.', invitees: ['tech@wfc.com', 'ann@wfc.com'] } });
+  assert.deepStrictEqual(r.appts[0].invitees.map((x) => x.reply), ['yes', 'pending'], 'new remarks keep the answers');
+  assert.notStrictEqual(inv(ann), stamp0.ann, 'Ann, newly invited, gets a stamp');
+  r = ap(pm, 'apptSave', { appt: { id: 'appt-0001', title: 'Site visit', when: at + 36e5, place: 'Fujimoto office', invitees: ['tech@wfc.com', 'ann@wfc.com'] } });
+  assert.deepStrictEqual(r.appts[0].invitees.map((x) => x.reply), ['pending', 'pending'], 'a new time asks everyone again');
+  r = ap(pm, 'apptSave', { appt: { id: 'appt-0001', title: 'Site visit', when: at + 36e5, place: 'Fujimoto office', invitees: ['tech@wfc.com'] } });
+  assert.deepStrictEqual(ap(ann, 'appts').appts, [], 'someone taken off no longer sees it');
+  // cancelling
+  assert.strictEqual(ap(tech, 'apptCancel', { id: 'appt-0001' }).code, 403, 'only the maker cancels');
+  r = ap(pm, 'apptCancel', { id: 'appt-0001' }); assert.ok(r.appts[0].cancelled > 0);
+  assert.ok(ap(tech, 'appts').appts[0].cancelled > 0, 'the invitee sees it cancelled');
+  assert.match(ap(tech, 'apptReply', { id: 'appt-0001', reply: 'yes' }).error, /cancelled/);
+  assert.match(ap(pm, 'apptSave', { appt: { id: 'appt-0001', title: 'Again', when: at, invitees: ['tech@wfc.com'] } }).error, /cancelled/);
+  // old ones are dropped on the next change
+  ap(pm, 'apptSave', { appt: { id: 'appt-old1', title: 'Long ago', when: Date.now() - 40 * 864e5, invitees: ['tech@wfc.com'] } });
+  r = ap(pm, 'apptSave', { appt: { id: 'appt-0003', title: 'Next week', when: at, invitees: ['tech@wfc.com'] } });
+  assert.ok(!r.appts.some((a) => a.id === 'appt-old1') && r.appts.some((a) => a.id === 'appt-0003'), 'more than 30 days past is dropped');
+  assert.strictEqual(ap('nope', 'appts').code, 401, 'no session, no appointments');
+  assert.ok(root.files.some((f) => f.name === 'appointments.json') && root.files.some((f) => f.name === 'projects.json'), 'both kept as files in Flow data');
 
   console.log('sync.test.js: all checks passed');
 })().catch((e) => { console.error(e); process.exit(1); });

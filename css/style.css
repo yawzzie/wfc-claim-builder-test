@@ -622,7 +622,28 @@ dialog details.adv .sec + .sec { margin-top: 14px; }
 body.locked .installbar { display: none !important; }
 
 /* claim reminders */
-.remindbar { background: #fff8e8; border-bottom-color: #fbe4b0; }
+/* the claims reminder: a card under the top bar, with a clear next step (not a strip across the page) */
+.remindbar { padding: 16px 20px 0; background: none; border: 0; }
+.rb-card { position: relative; display: flex; align-items: center; gap: 14px; width: 100%; max-width: 960px; padding: 12px 56px 12px 14px; text-align: left; background: var(--surface, #fff); border: 1px solid var(--line); border-left: 4px solid #f0a92b; border-radius: 16px; box-shadow: 0 6px 20px rgba(13, 27, 62, .06); }
+.remindbar.urgent .rb-card { border-left-color: var(--bad); }
+.rb-ico { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: var(--warn-bg); color: var(--warn); }
+.remindbar.urgent .rb-ico { background: var(--bad-bg); color: var(--bad); }
+.rb-ico svg, .rb-x svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.rb-text { flex: 1; min-width: 0; display: grid; gap: 2px; line-height: 1.35; }
+.rb-text b { font-size: 15px; color: var(--ink); }
+.rb-text small { font-size: 13.5px; color: var(--muted); }
+.remindbar .ibtns { flex: none; gap: 8px; }
+.rb-go { min-height: 40px; padding: 0 18px; }
+.rb-x { position: absolute; top: 50%; right: 10px; transform: translateY(-50%); display: grid; place-items: center; width: 36px; height: 36px; padding: 0; background: none; border: 0; border-radius: 10px; color: var(--faint); }
+.rb-x:hover { background: var(--blue-50); color: var(--ink); }
+.rb-x svg { width: 18px; height: 18px; stroke-width: 2.2; }
+@media (max-width: 640px) {
+  .remindbar { padding: 12px 14px 0; }
+  .rb-card { flex-wrap: wrap; padding: 12px 48px 12px 12px; }
+  .rb-x { top: 8px; transform: none; }
+  .remindbar .ibtns { width: 100%; }
+  .rb-go { flex: 1; min-height: 44px; }
+}
 .remindfield { display: grid; gap: 6px; max-width: 420px; }
 .remindon { display: flex; align-items: center; gap: 10px; font-weight: 650; color: var(--ok); }
 .remindon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }

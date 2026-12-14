@@ -16,11 +16,11 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<link rel="stylesheet" href="css/style.css?v=154">
-<link rel="stylesheet" href="css/cards.css?v=166">
+<link rel="stylesheet" href="css/style.css?v=167">
+<link rel="stylesheet" href="css/cards.css?v=167">
 <link rel="stylesheet" href="css/quotes.css?v=165">
-<link rel="stylesheet" href="css/hub.css?v=157">
-<link rel="stylesheet" href="css/dark.css?v=8">
+<link rel="stylesheet" href="css/hub.css?v=167">
+<link rel="stylesheet" href="css/dark.css?v=9">
 </head>
 <body class="locked">
 <header class="top" id="top">
@@ -56,8 +56,12 @@
 </div>
 
 <div class="installbar remindbar" id="remindBar" role="status" hidden>
-  <span id="remindText"></span>
-  <span class="ibtns"><button class="chipbtn" id="btnRemindOn" type="button" hidden>Turn on reminders</button><button class="link subtle" id="btnRemindLater" type="button">Not now</button></span>
+  <div class="rb-card">
+    <span class="rb-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg></span>
+    <span class="rb-text"><b id="remindHead"></b><small id="remindText"></small></span>
+    <span class="ibtns"><button class="chipbtn" id="btnRemindOn" type="button" hidden>Turn on reminders</button><button class="primary rb-go" id="btnRemindGo" type="button">Make my claim</button></span>
+    <button class="rb-x" id="btnRemindLater" type="button" aria-label="Not now" title="Not now"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
 </div>
 
 <section class="login" id="login" aria-labelledby="loginTitle">
@@ -213,6 +217,7 @@
   <div class="view" id="viewCards" hidden></div>
   <div class="view" id="viewQuotes" hidden></div>
   <div class="view" id="viewProjects" hidden></div>
+  <div class="view" id="viewAppts" hidden></div>
 </main>
 <nav class="hubnav" id="hubNav" aria-label="Main"></nav>
 
@@ -311,9 +316,10 @@
 <script defer src="js/quotation.js?v=155"></script>
 <script defer src="js/quotes.js?v=165"></script>
 <script defer src="js/projects.js?v=1"></script>
-<script defer src="js/sync.js?v=3"></script>
-<script defer src="js/hub.js?v=166"></script>
-<script defer src="js/app.js?v=166"></script>
+<script defer src="js/appts.js?v=1"></script>
+<script defer src="js/sync.js?v=4"></script>
+<script defer src="js/hub.js?v=167"></script>
+<script defer src="js/app.js?v=167"></script>
 <script defer src="js/theme.js?v=1"></script>
 </body>
 </html>

@@ -192,3 +192,37 @@ button.link.cd-del { color: var(--bad); padding-left: 0; }
   .pj-views { width: 100%; }
   .pj-views button { flex: 1; padding: 6px 8px; }
 }
+
+/* Appointments (js/appts.js): rows and pop-ups come from Clients; these are its own */
+.ap-top { margin-top: 0; }
+.ap-inv { padding: 0; gap: 0; }
+.ap-inv:hover { background: inherit; }
+.ap-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 12px 14px; background: none; border: 0; border-radius: 12px; text-align: left; color: var(--ink); font-weight: 400; }
+.ap-open:hover { background: var(--blue-50); }
+.ap-acts { flex: none; display: flex; gap: 8px; padding-right: 12px; }
+.cd-row.ap-off .cd-who b { color: var(--faint); text-decoration: line-through; }
+.ap-past { margin-top: 22px; }
+.ap-past summary { cursor: pointer; font-size: 14.5px; font-weight: 650; color: var(--muted); }
+.ap-people { display: grid; gap: 8px; margin: 2px 0 0; padding: 0; list-style: none; }
+.ap-people li { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ap-people small { color: var(--muted); font-weight: 400; }
+.ap-hint { margin: 0; font-size: 13px; }
+.cd-h3 .hn-badge { margin-left: 6px; vertical-align: 1px; }
+
+/* the notice when an invitation or an answer comes in: top right on a computer, across the top on a phone */
+.ap-notices { position: fixed; z-index: 60; top: 76px; right: 20px; display: grid; gap: 10px; width: min(400px, calc(100vw - 28px)); }
+.ap-note { display: flex; align-items: center; gap: 12px; padding: 12px 10px 12px 14px; background: var(--surface, #fff); border: 1px solid var(--line); border-left: 4px solid var(--blue); border-radius: 14px; box-shadow: 0 12px 32px rgba(13, 27, 62, .16); animation: ap-in .22s ease-out; }
+@keyframes ap-in { from { opacity: 0; transform: translateY(-8px); } }
+@media (prefers-reduced-motion: reduce) { .ap-note { animation: none; } }
+.ap-nico { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--blue-50); color: var(--blue); }
+.ap-nico svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ap-ntext { flex: 1; min-width: 0; font-size: 14px; line-height: 1.4; color: var(--ink); overflow-wrap: anywhere; }
+.ap-nopen { flex: none; min-height: 36px; padding: 0 14px; }
+.ap-nx { flex: none; width: 32px; height: 32px; padding: 0; background: none; border: 0; color: var(--faint); font-size: 20px; line-height: 1; }
+.ap-nx:hover { color: var(--ink); }
+@media (max-width: 640px) {
+  .ap-notices { top: 10px; right: 14px; }
+  .ap-inv { flex-wrap: wrap; }
+  .ap-acts { width: 100%; padding: 0 12px 12px; }
+  .ap-acts button { flex: 1; }
+}

@@ -18,6 +18,7 @@
     leave: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',
     claim: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
     quote: '<path d="M7 3h8l4 4v14H7z"/><path d="M15 3v4h4M10 12h6M10 16h6"/>',
+    appt: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M9 15l2 2 4-4"/>',
     proj: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 9v6M12 9v3M16 9v8"/>',
     chevron: '<path d="M9 6l6 6-6 6"/>',
     back: '<path d="M15 6l-6 6 6 6"/>',
@@ -36,6 +37,7 @@
     ] },
     { id: 'pm', name: 'Project management', icon: 'proj', fns: [
       { id: 'projects', name: 'Projects', view: 'projects', icon: 'proj', desc: 'Every project: status, next meeting and remarks.' },
+      { id: 'appointments', name: 'Appointments', view: 'appts', icon: 'appt', desc: 'Invite colleagues to a meeting. They get a notice and answer Going or Can\'t go.' },
     ] },
   ];
   const FN = {};
@@ -67,7 +69,7 @@
       items.push({ icon: 'claim', text: `${x.due.label} claim`, sub: n <= 0 ? ['Last day today'] : [`Due ${x.due.due}`, `${n} day${n === 1 ? '' : 's'} left`], go: 'hr/claim', tone: n <= 2 ? 'warn' : '' });
     }
     (x.meetings || []).slice(0, 3).forEach((m) => items.push({ icon: 'leave', text: `Meet ${m.name || 'a contact'}`, sub: [m.label], go: 'sales/cards' }));
-    return items;
+    return items.concat(x.appts || []);          // invitations waiting and today's appointments (js/appts.js)
   }
   const pure = { CATEGORIES, parseRoute, hashFor, greeting, firstName, todayItems };
 
@@ -119,7 +121,7 @@
     ]);
     if (current !== 'home') return;          // the person already moved on
     const due = root.Remind ? root.Remind.due(now) : null;
-    const items = todayItems({ due, claimed: !!(due && root.Remind.isClaimed(due.month)), draft, meetings: stats ? stats.upcoming : [] });
+    const items = todayItems({ due, claimed: !!(due && root.Remind.isClaimed(due.month)), draft, meetings: stats ? stats.upcoming : [], appts: root.Appts ? root.Appts.homeItems() : [] });
     const tile = (key, icon, label) => h('button', { class: 'hb-tile', type: 'button', onclick: () => go(key) }, ic(icon), label);
     el.replaceChildren(
       h('div', { class: 'hb-hello' }, h('h1', {}, greeting(now, firstName(user))), h('p', { class: 'hint' }, now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }))),

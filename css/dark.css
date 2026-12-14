@@ -42,7 +42,7 @@ html[data-theme="dark"] label.f, html[data-theme="dark"] .cd-k, html[data-theme=
 
 /* the yellow "fill this in" boxes, and the bars */
 html[data-theme="dark"] input.need, html[data-theme="dark"] textarea.need, html[data-theme="dark"] select.need, html[data-theme="dark"] .drop.need { background: #3a3414; }
-html[data-theme="dark"] .remindbar { background: #3a2f10; border-bottom-color: #5a4a1a; }
+html[data-theme="dark"] .remindbar { background: none; }
 html[data-theme="dark"] .netbar { border-bottom-color: #5a4a1a; }
 html[data-theme="dark"] .loginhero { background: linear-gradient(155deg, #131b3e 0%, #0d1324 100%); }
 html[data-theme="dark"] .avatar:hover { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--line-2); }

@@ -1689,13 +1689,14 @@
   // v: 'home' | 'apps' | 'me' (painted by js/hub.js) or a function: 'claim' | 'leave' | 'cards' | 'quotes' | 'projects'. Go through Hub.go('hr/claim') etc. so the address and the Back button follow.
   function showView(v) {
     curView = v;
-    [['home', '#viewHome'], ['apps', '#viewApps'], ['me', '#viewMe'], ['claim', '#viewClaim'], ['leave', '#viewLeave'], ['cards', '#viewCards'], ['quotes', '#viewQuotes'], ['projects', '#viewProjects']].forEach(([k, id]) => { $(id).hidden = v !== k; });
+    [['home', '#viewHome'], ['apps', '#viewApps'], ['me', '#viewMe'], ['claim', '#viewClaim'], ['leave', '#viewLeave'], ['cards', '#viewCards'], ['quotes', '#viewQuotes'], ['projects', '#viewProjects'], ['appts', '#viewAppts']].forEach(([k, id]) => { $(id).hidden = v !== k; });
     $('#stepper').hidden = v !== 'claim';           // the 1-2-3-4 bar belongs to the claim only
     if (v === 'leave') { syncLeaveDefaults(); markNeededLeave(); }
     else if (v === 'claim') { applyUser(); $('#toEmail').value = cfg.toEmail; renderSteps(); }
     else if (v === 'cards' && window.Cards) Cards.show();
     else if (v === 'quotes' && window.Quotes) Quotes.show();
     else if (v === 'projects' && window.Projects) Projects.show();
+    else if (v === 'appts' && window.Appts) Appts.show();
   }
 
   /* ---------- email panel ---------- */
@@ -2210,7 +2211,10 @@
     const bar = $('#remindBar');
     const t = window.Remind && Remind.needsNudge();
     if (!t || document.body.classList.contains('locked')) { bar.hidden = true; return; }
-    $('#remindText').textContent = t.daysLeft <= 0 ? `Last day for ${t.label} claims.` : `${t.label} claims are open until ${t.due.replace(' ', ' ')} (${t.daysLeft} day${t.daysLeft > 1 ? 's' : ''} left).`;
+    const n = t.daysLeft, due = t.due.replace(' ', '\u00a0');          // '15 December' stays on one line
+    $('#remindHead').textContent = n <= 0 ? `Last day for your ${t.label} claim` : `${t.label} claim due in ${n} day${n === 1 ? '' : 's'}`;
+    $('#remindText').textContent = n <= 0 ? 'Send it today. It takes about 5 minutes.' : `Claims are open until ${due}.`;
+    bar.classList.toggle('urgent', n <= 2);          // red in the last two days
     bar.hidden = false;
     const st = remindReady ? await Remind.state() : '';
     $('#btnRemindOn').hidden = !(st === 'off' || st === 'needs-install');
@@ -2257,6 +2261,7 @@
     $('#btnRemind').addEventListener('click', showRemind);
     $('#btnRemindOn').addEventListener('click', showRemind);
     $('#btnRemindLater').addEventListener('click', () => { Remind.snoozeToday(); paintRemindBar(); });
+    $('#btnRemindGo').addEventListener('click', () => Hub.go('hr/claim'));
     paintRemindBar();
   }
   const remindServerReady = (j) => { remindReady = !!(j && j.remind); if (window.Remind) { $('#btnRemind').hidden = !remindReady; paintRemindBar(); } };

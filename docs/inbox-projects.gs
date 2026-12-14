@@ -15,10 +15,7 @@
 var PROJ_STATUS = ['Planning', 'In progress', 'On hold', 'Done'];
 var PROJ_LOG_MAX = 300, PROJ_TASK_MAX = 200;
 
-function projFile_(props) {
-  var root = flowRoot_(props), it = root.getFilesByName('projects.json');
-  return it.hasNext() ? it.next() : root.createFile('projects.json', '{"items":{}}', 'application/json');
-}
+function projFile_(props) { return flowFile_(props, 'projects.json'); }
 function projRead_(file) {
   var d; try { d = JSON.parse(file.getBlob().getDataAsString()); } catch (e) { d = null; }
   return d && d.items && typeof d.items === 'object' ? d : { items: {} };
