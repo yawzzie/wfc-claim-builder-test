@@ -9,6 +9,7 @@ const Sync = require('../js/sync.js');
 
 /* ---------- a stand-in for Google ---------- */
 const props = new Map(), cache = new Map();
+let propReads = 0;                       // how many times the script's settings were read (they have a daily limit)
 const signed = (buf) => Array.from(buf, (b) => (b > 127 ? b - 256 : b));
 const unsigned = (a) => Buffer.from(Array.from(a, (b) => (b < 0 ? b + 256 : b)));
 const web = (b64) => b64.replace(/\+/g, '-').replace(/\//g, '_');
@@ -35,7 +36,7 @@ class Folder {
 const sandbox = {
   console, Date, MAX_FILE: 8 * 1024 * 1024,
   fail_: (m, code) => { const e = new Error(m); e.userMessage = m; e.code = code || 400; return e; },
-  PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (props.has(k) ? props.get(k) : null), setProperty: (k, v) => props.set(k, String(v)), deleteProperty: (k) => props.delete(k), getProperties: () => Object.fromEntries(props) }) },
+  PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => { propReads++; return props.has(k) ? props.get(k) : null; }, setProperty: (k, v) => props.set(k, String(v)), deleteProperty: (k) => props.delete(k), getProperties: () => Object.fromEntries(props) }) },
   CacheService: { getScriptCache: () => ({ get: (k) => (cache.has(k) ? cache.get(k) : null), put: (k, v) => cache.set(k, v), remove: (k) => cache.delete(k) }) },
   LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
   DriveApp: { createFolder: (n) => new Folder(n), getFolderById: (id) => { if (!folders.has(id)) throw new Error('no folder'); return folders.get(id); } },
@@ -57,7 +58,7 @@ for (const f of ['inbox-accounts.gs', 'inbox-sync.gs']) vm.runInContext(fs.readF
 const plain = (v) => JSON.parse(JSON.stringify(v));
 /* what route_ does: run one action, answer { ok:false, error, code } for a refusal */
 function serve(body) {
-  const fn = { login: 'login_', sync: 'sync_', syncPhotoPut: 'syncPhotoPut_', syncPhotoGet: 'syncPhotoGet_' }[body.action];
+  const fn = { login: 'login_', sync: 'sync_', syncPing: 'syncPing_', syncPhotoPut: 'syncPhotoPut_', syncPhotoGet: 'syncPhotoGet_' }[body.action];
   try { return plain(sandbox[fn](plain(body))); } catch (e) { if (!e.userMessage) throw e; return { ok: false, error: e.userMessage, code: e.code }; }
 }
 const adminMake = (email, name) => sandbox.adminAccounts_({ action: 'adminCreateAccount', email, name, password: 'long-enough-1' }, sandbox.PropertiesService.getScriptProperties());
@@ -188,6 +189,24 @@ const quote = (no, total) => ({ status: 'draft', quo_no: no, date: '2026-12-09',
   const amyFolder = [...folders.values()].find((f) => f.name === 'amy@wfc.com'); assert.ok(amyFolder, 'each person has a folder');
   // somebody else's session cannot be pointed at another person's folder: the folder comes from the token
   assert.strictEqual(serve({ action: 'sync', token: amy.token, since: 0, push: {}, email: 'sarah@wfc.com' }).pull.quotes.length, 1);
+
+  // ---- the quick "has anything changed?" check every device asks every few seconds ----
+  await phone.sync(); await laptop.sync();
+  const pingOf = (dev) => serve({ action: 'syncPing', token: dev.token });
+  assert.ok(phone.meta.ver && phone.meta.ver !== '', 'a sync brings back the inbox\'s number for this person\'s data');
+  assert.strictEqual(pingOf(phone).ver, phone.meta.ver, 'nothing new: the same number this device already saw');
+  assert.strictEqual(pingOf(laptop).ver, laptop.meta.ver);
+  await sleep(5); const qv = phone.q(); qv.find((x) => x.quo_no === 'Q-1').total = 9001; phone.ls.set('quo-list:sarah@wfc.com', qv); await phone.mark(); await phone.sync();
+  assert.strictEqual(pingOf(phone).ver, phone.meta.ver, 'the device that made the change is already up to date');
+  assert.notStrictEqual(pingOf(laptop).ver, laptop.meta.ver, 'the other device sees a different number, so it does a full sync');
+  await laptop.sync(); assert.strictEqual(pingOf(laptop).ver, laptop.meta.ver); assert.strictEqual(laptop.q().find((x) => x.quo_no === 'Q-1').total, 9001);
+  const readsBefore = propReads; for (let i = 0; i < 25; i++) pingOf(phone);
+  assert.strictEqual(propReads, readsBefore, 'once warm, 25 checks read no script settings at all (only the cache)');
+  cache.clear(); assert.strictEqual(pingOf(phone).ver, '', 'cache emptied: the answer is "unknown", which makes the device do a full sync');
+  await phone.sync(); assert.strictEqual(pingOf(phone).ver, phone.meta.ver, 'and that full sync fills the cache again');
+  assert.strictEqual(serve({ action: 'syncPing', token: 'nope' }).code, 401, 'no session, no answer');
+  assert.strictEqual(serve({ action: 'syncPing' }).code, 401);
+  const forged = phone.token.split('.')[0] + '.' + 'AAAA'; assert.strictEqual(serve({ action: 'syncPing', token: forged }).code, 401, 'a forged session is refused');
 
   // ---- bad requests are refused ----
   assert.strictEqual(serve({ action: 'sync', token: 'nope', push: {} }).code, 401, 'no session, no sync');

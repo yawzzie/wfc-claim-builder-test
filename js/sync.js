@@ -147,7 +147,7 @@
         m[p.uid] = { key, hash: hash(p.doc), at: p.at, dirty: false }; pulled++; changed = true;
       }
     }
-    next.cursor = res.cursor;
+    next.cursor = res.cursor; next.ver = res.ver == null ? '' : String(res.ver);      // the inbox's version number of this person's data, for the quick "has anything changed?" check
 
     const budget = { left: FILES_PER_RUN, changed: false };
     for (const ad of adapters) if (ad.files) await ad.files(post, next, budget);
@@ -209,11 +209,31 @@
   }
   let soonTimer = 0;
   const soon = () => { if (!user()) return; mark(); root.clearTimeout(soonTimer); soonTimer = root.setTimeout(() => once(), 2500); };
+  /* "has anything changed?" every few seconds while Flow is open and showing: one tiny call that the inbox answers from its cache. A full sync follows only when the
+     answer is not what this device last saw. If the inbox is slow or refuses, the asking slows down (up to a minute) until it answers again. */
+  const PING_MS = 5000;
+  let pingDelay = PING_MS, pingTimer = 0;
+  const nextPing = (ms) => { root.clearTimeout(pingTimer); pingTimer = root.setTimeout(ping, ms == null ? pingDelay : ms); };
+  const slower = () => { pingDelay = Math.min(pingDelay * 2, 60000); };
+  async function ping() {
+    const u = user(), api = root.FlowDashApi && root.FlowDashApi();
+    if (!u || !api || S.running || doc.hidden || (root.navigator && root.navigator.onLine === false)) return nextPing();
+    try {
+      const r = await root.Accounts.sync(api, u.token, { action: 'syncPing' });
+      pingDelay = PING_MS;
+      const meta = ls.get(metaKey(u.email)) || {};
+      if (r.ver === '' || String(r.ver) !== String(meta.ver == null ? '' : meta.ver)) { await once(); if (S.error) slower(); }
+    } catch (e) {
+      if (e && e.code === 401 && root.FlowAuthLost) { root.FlowAuthLost(); return; }
+      slower();
+    }
+    nextPing();
+  }
   function start() {
     if (S.started || !user()) return;
-    S.started = true; once();
-    S.timer = root.setInterval(() => { if (!doc.hidden) once(); }, 3 * 60 * 1000);
-    doc.addEventListener('visibilitychange', () => { if (!doc.hidden) once(); });
+    S.started = true; once(); nextPing();
+    S.timer = root.setInterval(() => { if (!doc.hidden) once(); }, 3 * 60 * 1000);                  // a full sync now and then, whatever the quick check says
+    doc.addEventListener('visibilitychange', () => { if (!doc.hidden) { once(); nextPing(1500); } });
     root.addEventListener('online', () => once());
   }
   root.FlowSync = { start, soon, now: () => once().then(() => ({ last: S.last, error: S.error })), status: () => ({ last: S.last, error: S.error, running: S.running }) };

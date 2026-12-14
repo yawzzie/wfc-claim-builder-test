@@ -68,8 +68,8 @@ Use an empty string for anything that is not on the card or cannot be read. Neve
       if (/^[=@\t\r]|^[+-](?![\d\s])/.test(s)) s = "'" + s;                           // a spreadsheet must not run it as a formula
       return `"${s.replace(/"/g, '""')}"`;
     };
-    const rows = list.map((c) => [c.name, c.jobTitle, c.company, c.phone, c.email, c.when ? `${fmtDate(c.when)} ${fmtTime(c.when)}` : '', c.place, c.done ? 'Met' : '', c.notes]);
-    return [['Name', 'Title', 'Company', 'Phone', 'Email', 'Appointment', 'Venue', 'Status', 'Notes']].concat(rows).map((r) => r.map(cell).join(',')).join('\r\n');
+    const rows = list.map((c) => [c.name, c.jobTitle, c.company, c.phone, c.email, c.where, c.when ? `${fmtDate(c.when)} ${fmtTime(c.when)}` : '', c.place, c.done ? 'Met' : '', c.notes]);
+    return [['Name', 'Title', 'Company', 'Phone', 'Email', 'Where met', 'Appointment', 'Venue', 'Status', 'Notes']].concat(rows).map((r) => r.map(cell).join(',')).join('\r\n');
   }
   const toVcf = (list) => list.map((c) => ['BEGIN:VCARD', 'VERSION:3.0', `N:;${text(c.name)};;;`, `FN:${text(c.name)}`,
     c.company && `ORG:${text(c.company)}`, c.jobTitle && `TITLE:${text(c.jobTitle)}`, c.phone && `TEL;TYPE=CELL:${text(c.phone)}`,
@@ -80,7 +80,36 @@ Use an empty string for anything that is not on the card or cannot be read. Neve
     return list.find((o) => o.id !== c.id && ((mail && (o.email || '').trim().toLowerCase() === mail) || (num.length > 7 && waNumber(o.phone) === num)));
   }
 
-  const pure = { SYSTEM, SCHEMA, DEFAULTS, parseReply, esc, waNumber, buildMessage, buildIcs, gcalUrl, toCsv, toVcf, findDuplicate };
+  /* ---------- what happened with a client: the activity list ---------- */
+  const fmtStamp = (ms) => `${new Date(ms).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}, ${fmtTime(ms)}`;
+  const apptText = (c) => `${fmtStamp(c.when)}${c.place ? ' · ' + c.place : ''}`;
+  const WATCHED = ['name', 'company', 'jobTitle', 'phone', 'email', 'where', 'notes'];
+  /* the activity list after a save: what was done between the client as it was saved (prev; none for a new client) and as it is now (next) */
+  function trail(prev, next, now) {
+    const t = now == null ? Date.now() : now, log = (prev && Array.isArray(prev.log) ? prev.log : []).slice(), add = (a) => log.push({ t, a });
+    if (!prev) add('Client added');
+    else {
+      if (next.when && next.when !== prev.when) add(`${prev.when ? 'Appointment changed to' : 'Appointment made for'} ${apptText(next)}`);
+      if (prev.when && !next.when && !prev.done) add('Appointment cancelled');
+      if (next.done && !prev.done) add('Marked as met');
+      if (next.sentAt && next.sentAt !== prev.sentAt) add('Message sent');
+      if (WATCHED.some((k) => (next[k] || '') !== (prev[k] || ''))) add('Details edited');
+    }
+    return log.slice(-200);
+  }
+  /* newest first. A client saved before the list existed gets what its details still tell */
+  function activityOf(c) {
+    const log = Array.isArray(c.log) ? c.log.slice() : [];
+    if (!log.length) {
+      if (c.sentAt) log.push({ t: c.sentAt, a: 'Message sent' });
+      if (c.when) log.push({ t: (c.createdAt || c.when) + 1, a: `Appointment for ${apptText(c)}` });
+      if (c.done && c.when) log.push({ t: c.when, a: 'Marked as met' });
+    }
+    if (c.createdAt && !log.some((e) => e.a === 'Client added')) log.push({ t: c.createdAt, a: 'Client added' });
+    return log.sort((a, b) => b.t - a.t);
+  }
+
+  const pure = { SYSTEM, SCHEMA, DEFAULTS, parseReply, esc, waNumber, buildMessage, buildIcs, gcalUrl, toCsv, toVcf, findDuplicate, trail, activityOf };
   if (!root.document) return pure;
 
   /* ================= in the browser ================= */
@@ -114,6 +143,7 @@ Use an empty string for anything that is not on the card or cannot be read. Neve
   async function load() { S.list = await mine(); }
   async function save(c) {
     try {
+      c = Object.assign({}, c, { log: trail(S.list.find((x) => x.id === c.id), c) });             // what was done goes on the client's activity list
       await tx('readwrite', (s) => s.put(c));
       if (root.navigator.storage && root.navigator.storage.persist) root.navigator.storage.persist().catch(() => {});
       await load(); nudge(); return true;
@@ -166,6 +196,19 @@ Use an empty string for anything that is not on the card or cannot be read. Neve
     d.addEventListener('close', () => d.remove());
     doc.body.append(d); d.showModal();
   }
+  const xIcon = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  function dialog(title, body) {
+    const d = doc.createElement('dialog'); d.className = 'cd-dlg';
+    d.innerHTML = `<div class="cd-dlgh"><b>${esc(title)}</b><button type="button" class="cd-x" aria-label="Close">${xIcon}</button></div>${body}`;
+    d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('.cd-x')) d.close(); });
+    d.addEventListener('close', () => d.remove());
+    doc.body.append(d); d.showModal(); return d;
+  }
+  /* everything done with this client, newest first */
+  function showActivity(c) {
+    const items = activityOf(c);
+    dialog(`Activity: ${c.name || 'client'}`, items.length ? `<ol class="cd-act">${items.map((e) => `<li><span class="cd-actt">${esc(fmtStamp(e.t))}</span><span>${esc(e.a)}</span></li>`).join('')}</ol>` : '<p class="muted cd-dlgbody">Nothing yet.</p>');
+  }
   /* the three-dots menu at the top right of a card (#cdMore opens #cdMenu) */
   const dotsBtn = '<button type="button" class="cd-dots" id="cdMore" aria-label="More options" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></button>';
   function wireMenu() {
@@ -185,10 +228,11 @@ Use an empty string for anything that is not on the card or cannot be read. Neve
     on('[data-go]', 'click', (e) => { const b = e.currentTarget; if (b.dataset.go === 'home') { S.job++; S.draft = null; } go(b.dataset.go, b.dataset.id); });
   }
 
+  const nameHtml = (c) => esc(c.name || 'No name') + (c.where ? ` <em>(${esc(c.where)})</em>` : '');
   const apptRow = (c) => `<button type="button" class="cd-row" data-go="contact" data-id="${esc(c.id)}"><span class="cd-when">${esc(dayLabel(c.when))}<b>${esc(fmtTime(c.when))}</b></span>
-    <span class="cd-who"><b>${esc(c.name || 'No name')}</b><span>${esc([c.company, c.place].filter(Boolean).join(' · '))}</span>${c.sentAt ? '' : '<span class="status warn">Not sent</span>'}</span></button>`;
+    <span class="cd-who"><b>${nameHtml(c)}</b><span>${esc([c.company, c.place].filter(Boolean).join(' · '))}</span>${c.sentAt ? '' : '<span class="status warn">Not sent</span>'}</span></button>`;
   const contactRow = (c) => `<button type="button" class="cd-row" data-go="contact" data-id="${esc(c.id)}"><span class="cd-initials" aria-hidden="true">${esc(initials(c.name))}</span>
-    <span class="cd-who"><b>${esc(c.name || 'No name')}</b><span>${esc(c.company || c.phone || c.email)}</span></span>${c.done ? '<span class="status ok">Met</span>' : c.when ? `<span class="status">${esc(dayLabel(c.when))}</span>` : ''}</button>`;
+    <span class="cd-who"><b>${nameHtml(c)}</b><span>${esc(c.company || c.phone || c.email)}</span></span>${c.done ? '<span class="status ok">Met</span>' : c.when ? `<span class="status">${esc(dayLabel(c.when))}</span>` : ''}</button>`;
 
   const screens = {
     home() {
@@ -216,7 +260,7 @@ Use an empty string for anything that is not on the card or cannot be read. Neve
       if (!S.list.length) return;
       const paint = () => {
         const q = S.query.toLowerCase();
-        const hit = S.list.filter((c) => [c.name, c.company, c.phone, c.email].join(' ').toLowerCase().includes(q)).sort((a, b) => b.createdAt - a.createdAt);
+        const hit = S.list.filter((c) => [c.name, c.where, c.company, c.phone, c.email].join(' ').toLowerCase().includes(q)).sort((a, b) => b.createdAt - a.createdAt);
         $('#cdContacts').innerHTML = hit.map(contactRow).join('') || '<p class="muted">No client matches.</p>';
         view.querySelectorAll('#cdContacts [data-go]').forEach((b) => { b.onclick = () => go(b.dataset.go, b.dataset.id); });
       };
@@ -250,6 +294,7 @@ Use an empty string for anything that is not on the card or cannot be read. Neve
           ${field('Job title', 'jobTitle', c.jobTitle, 'autocomplete="off"')}
           ${field('Mobile number', 'phone', c.phone, 'inputmode="tel" autocomplete="off"')}
           ${field('Email', 'email', c.email, 'autocomplete="off"', 'email')}
+          ${field('Where you met', 'where', c.where, 'placeholder="e.g. PCCCI event" autocomplete="off"')}
           <label class="f cd-wide">Notes<textarea name="notes" rows="2" placeholder="What they are interested in">${esc(c.notes)}</textarea></label>
           <div class="cd-actions cd-wide">${S.id
             ? `<button class="primary">Save changes</button><button class="ghost" type="button" data-go="contact" data-id="${esc(c.id)}">Cancel</button>`
@@ -357,21 +402,30 @@ Use an empty string for anything that is not on the card or cannot be read. Neve
           ${row('Name', esc(c.name))}${row('Company', esc(c.company))}${row('Job title', esc(c.jobTitle))}
           ${row('Mobile number', c.phone ? `<a href="tel:${esc(c.phone.replace(/[^\d+]/g, '').replace(/^\+0/, '0'))}">${esc(c.phone)}</a>` : '')}
           ${row('Email', c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : '')}
+          ${row('Where you met', esc(c.where))}
           ${row('Notes', c.notes ? `<span class="cd-notes">${esc(c.notes)}</span>` : '', true)}
         </div>
         ${c.photo ? cardBtn : ''}
-        <h3 class="cd-h3">Appointment</h3>
-        ${c.when ? `<p><b>${esc(fmtDate(c.when))}, ${esc(fmtTime(c.when))}</b>${c.place ? ` · ${esc(c.place)}` : ''}<br><span class="status ${c.done || c.sentAt ? 'ok' : 'warn'}">${c.done ? 'Met' : c.sentAt ? 'Message sent' : 'Message not sent'}</span></p>` : '<p class="muted">No appointment yet.</p>'}
+        <div class="cd-apphead"><h3 class="cd-h3">Appointment</h3><button class="ghost cd-small" type="button" id="cdAct">Activity</button></div>
+        ${c.when ? (c.done
+          ? `<p><span class="status ok">Met</span> <span class="muted">${esc(fmtStamp(c.when))}${c.place ? ` · ${esc(c.place)}` : ''}</span></p>`
+          : `<p><b>${esc(fmtDate(c.when))}, ${esc(fmtTime(c.when))}</b>${c.place ? ` · ${esc(c.place)}` : ''}<br><span class="status ${c.sentAt ? 'ok' : 'warn'}">${c.sentAt ? 'Message sent' : 'Message not sent'}</span></p>`)
+          : '<p class="muted">No appointment yet.</p>'}
         <div class="cd-actions">
-          <button class="primary" type="button" data-go="book" data-id="${id}">${c.when ? 'Change date and time' : 'Make appointment'}</button>
+          <button class="primary" type="button" data-go="book" data-id="${id}">${c.done ? 'Make a new appointment' : c.when ? 'Change date and time' : 'Make appointment'}</button>
           <button class="ghost" type="button" data-go="send" data-id="${id}">Message and calendar</button>
-          ${c.when && !c.done ? '<button class="ghost" type="button" id="cdDone">Mark as met</button>' : ''}
+          ${c.when && !c.done ? '<button class="ghost" type="button" id="cdDone">Mark as met</button><button class="ghost cd-warn" type="button" id="cdCancel">Cancel appointment</button>' : ''}
         </div>
         <div class="cd-more">${dotsBtn}
           <div class="cd-menu" id="cdMenu" role="menu" hidden><button type="button" role="menuitem" data-go="check" data-id="${id}">Edit details</button><button type="button" role="menuitem" class="cd-del" id="cdDel">Delete client</button></div></div>`);
       wireMenu();
       if ($('#cdPhoto')) $('#cdPhoto').onclick = () => showCard(c);
       if ($('#cdDone')) $('#cdDone').onclick = async () => { if (await save(Object.assign({}, c, { done: true }))) render(); };
+      $('#cdAct').onclick = () => showActivity(c);
+      if ($('#cdCancel')) $('#cdCancel').onclick = async () => {
+        if (!root.confirm(`Cancel the appointment with ${c.name || 'this client'} on ${fmtStamp(c.when)}?`)) return;
+        if (await save(Object.assign({}, c, { when: null, done: false, sentAt: null }))) { render(); if (root.Tip) root.Tip.toast('Appointment cancelled.', 'ok'); }
+      };
       $('#cdDel').onclick = async () => {
         if (!root.confirm(`Delete ${c.name || 'this client'}? This cannot be undone.`)) return;
         try { await tx('readwrite', (s) => s.delete(c.id)); await load(); nudge(); go('home'); } catch (e) { say('Could not delete: ' + ((e && e.message) || e)); }
@@ -381,10 +435,7 @@ Use an empty string for anything that is not on the card or cannot be read. Neve
     me() {
       const p = me(), N = root.Notification, U = root.Auth.get() || {}, apiUrl = root.FlowDashApi ? root.FlowDashApi() : '';
       const canPw = U.provider === 'account' && !!U.token && !!apiUrl && !!root.Accounts;          // only a person who signed in with an email and password
-      const pwHtml = canPw ? `<h3 class="cd-h3">Password</h3>
-        <form class="cd-form" id="cdPw"><label class="f">Current password<input type="password" name="old" autocomplete="current-password"></label>
-          <label class="f">New password (at least 8 characters)<input type="password" name="next" autocomplete="new-password"></label>
-          <div class="cd-actions cd-wide"><button class="ghost">Change password</button></div></form>` : '';
+      const menuHtml = canPw ? `<div class="cd-more">${dotsBtn}<div class="cd-menu" id="cdMenu" role="menu" hidden><button type="button" role="menuitem" id="cdPwOpen">Change password</button></div></div>` : '';
       const syncHtml = canPw && root.FlowSync ? '<h3 class="cd-h3">Sync</h3><p class="muted" id="cdSyncNote"></p><div class="cd-actions"><button class="ghost" type="button" id="cdSyncNow">Sync now</button></div>' : '';
       view.innerHTML = page('Your details', 'Used in the message you send.',
         `<form class="cd-form">
@@ -399,7 +450,7 @@ Use an empty string for anything that is not on the card or cannot be read. Neve
         <h3 class="cd-h3">Meeting alerts</h3>
         <p class="muted">${!N ? 'Put Flow on your home screen to allow alerts.' : N.permission === 'granted' ? 'Alerts are on: 1 hour before a meeting, while Flow is open.' : N.permission === 'denied' ? 'Notifications are blocked for Flow in this phone or browser.' : 'Get an alert 1 hour before a meeting, while Flow is open. For alerts when it is closed, add the meeting to your calendar.'}</p>
         ${N && N.permission === 'default' ? '<div class="cd-actions"><button class="ghost" type="button" id="cdNotify">Turn on alerts</button></div>' : ''}
-        ${pwHtml}${syncHtml}`);
+        ${syncHtml}${menuHtml}`);
       /* these details are opened from the account menu, not from Clients, so back and Save return to the Home page */
       const toHome = () => { S.screen = 'home'; S.id = null; root.location.hash = '#/home'; };
       const bb = $('.cd-backbtn'); bb.removeAttribute('data-go'); bb.setAttribute('aria-label', 'Back to home'); bb.title = 'Home'; bb.onclick = toHome;
@@ -407,18 +458,28 @@ Use an empty string for anything that is not on the card or cannot be read. Neve
         e.preventDefault();
         try { root.localStorage.setItem(ME(), JSON.stringify(formData(e.target))); nudge(); toHome(); } catch (x) { say('Could not save on this device.'); }
       };
-      if (canPw) $('#cdPw').onsubmit = async (e) => {
-        e.preventDefault();
-        const f = e.target, old = f.old.value, next = f.next.value, btn = f.querySelector('button');
-        if (!old || !next) return say('Enter your current password and a new one.');
-        btn.disabled = true;
-        try {
-          const r = await root.Accounts.changePassword(apiUrl, U.token, old, next);
-          root.Auth.setToken(r.token); f.reset();
-          if (root.Tip) root.Tip.toast('Password changed. Other devices will ask you to sign in again.', 'ok');
-        } catch (x) { const t = String((x && x.message) || x); say(t.charAt(0).toUpperCase() + t.slice(1)); }
-        btn.disabled = false;
-      };
+      if (canPw) {
+        wireMenu();
+        $('#cdPwOpen').onclick = () => {
+          const d = dialog('Change password', `<form class="cd-form cd-dlgbody" id="cdPw"><label class="f cd-wide">Current password<input type="password" name="old" autocomplete="current-password"></label>
+            <label class="f cd-wide">New password (at least 8 characters)<input type="password" name="next" autocomplete="new-password"></label>
+            <div class="cd-actions cd-wide"><button class="primary">Change password</button><button class="ghost" type="button" id="cdPwCancel">Cancel</button></div></form>`);
+          const f = d.querySelector('#cdPw'); f.old.focus();
+          d.querySelector('#cdPwCancel').onclick = () => d.close();
+          f.onsubmit = async (e) => {
+            e.preventDefault();
+            const old = f.old.value, next = f.next.value, btn = f.querySelector('button.primary');
+            if (!old || !next) return say('Enter your current password and a new one.');
+            btn.disabled = true;
+            try {
+              const r = await root.Accounts.changePassword(apiUrl, U.token, old, next);
+              root.Auth.setToken(r.token); d.close();
+              if (root.Tip) root.Tip.toast('Password changed. Other devices will ask you to sign in again.', 'ok');
+            } catch (x) { const t = String((x && x.message) || x); say(t.charAt(0).toUpperCase() + t.slice(1)); }
+            btn.disabled = false;
+          };
+        };
+      }
       if (syncHtml) {
         const note = $('#cdSyncNote'), btn = $('#cdSyncNow'), FS = root.FlowSync;
         const paint = () => {

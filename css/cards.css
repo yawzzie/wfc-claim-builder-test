@@ -102,3 +102,15 @@ button.link.cd-del { color: var(--bad); padding-left: 0; }
 #viewCards .card h2 { display: flex; align-items: center; gap: 12px; }
 .cd-backbtn { flex: none; display: grid; place-items: center; width: 40px; height: 40px; margin-left: -8px; padding: 0; color: var(--blue); background: var(--blue-50); border: 0; border-radius: 50%; }
 .cd-backbtn:hover { background: var(--blue-100); }
+
+/* the remark beside a name ("Mr Ho (PCCCI)"), the appointment header with its Activity button, and the activity list */
+.cd-who b em { font-style: normal; font-weight: 500; color: var(--muted); }
+.cd-apphead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 22px; }
+.cd-apphead .cd-h3 { margin: 0; }
+.cd-small { min-height: 38px; padding: 0 16px; }
+.cd-warn { color: var(--bad); }
+.cd-dlgbody { padding: 16px 20px 20px; margin: 0; grid-template-columns: minmax(0, 1fr); }
+.cd-act { list-style: none; margin: 0; padding: 10px 20px 20px 26px; display: grid; }
+.cd-act li { position: relative; display: grid; gap: 2px; padding: 10px 0 14px 18px; border-left: 2px solid var(--blue-100); }
+.cd-act li::before { content: ""; position: absolute; left: -6px; top: 14px; width: 10px; height: 10px; border-radius: 50%; background: var(--blue); }
+.cd-actt { font-size: 12.5px; color: var(--muted); }
