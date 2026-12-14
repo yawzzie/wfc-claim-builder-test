@@ -7,9 +7,9 @@ const ok = (name, fn) => { fn(); console.log('ok  ' + name); };
 
 ok('every function is listed once, with a view the page knows', () => {
   const keys = [];
-  Hub.CATEGORIES.forEach((c) => c.fns.forEach((f) => { keys.push(`${c.id}/${f.id}`); assert.ok(['claim', 'leave', 'cards', 'quotes'].includes(f.view), f.id); assert.ok(f.name && f.desc && f.icon); }));
+  Hub.CATEGORIES.forEach((c) => c.fns.forEach((f) => { keys.push(`${c.id}/${f.id}`); assert.ok(['claim', 'leave', 'cards', 'quotes', 'projects'].includes(f.view), f.id); assert.ok(f.name && f.desc && f.icon); }));
   assert.strictEqual(new Set(keys).size, keys.length);
-  ['sales/cards', 'sales/quotation', 'hr/leave', 'hr/claim'].forEach((k) => assert.ok(keys.includes(k), k + ' is in the hub'));
+  ['sales/cards', 'sales/quotation', 'hr/leave', 'hr/claim', 'pm/projects'].forEach((k) => assert.ok(keys.includes(k), k + ' is in the hub'));
 });
 
 ok('the address opens the right page, and nonsense opens nothing', () => {

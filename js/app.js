@@ -1686,15 +1686,16 @@
   }
 
   let curView = 'claim';
-  // v: 'home' | 'apps' | 'me' (painted by js/hub.js) or a function: 'claim' | 'leave' | 'cards' | 'quotes'. Go through Hub.go('hr/claim') etc. so the address and the Back button follow.
+  // v: 'home' | 'apps' | 'me' (painted by js/hub.js) or a function: 'claim' | 'leave' | 'cards' | 'quotes' | 'projects'. Go through Hub.go('hr/claim') etc. so the address and the Back button follow.
   function showView(v) {
     curView = v;
-    [['home', '#viewHome'], ['apps', '#viewApps'], ['me', '#viewMe'], ['claim', '#viewClaim'], ['leave', '#viewLeave'], ['cards', '#viewCards'], ['quotes', '#viewQuotes']].forEach(([k, id]) => { $(id).hidden = v !== k; });
+    [['home', '#viewHome'], ['apps', '#viewApps'], ['me', '#viewMe'], ['claim', '#viewClaim'], ['leave', '#viewLeave'], ['cards', '#viewCards'], ['quotes', '#viewQuotes'], ['projects', '#viewProjects']].forEach(([k, id]) => { $(id).hidden = v !== k; });
     $('#stepper').hidden = v !== 'claim';           // the 1-2-3-4 bar belongs to the claim only
     if (v === 'leave') { syncLeaveDefaults(); markNeededLeave(); }
     else if (v === 'claim') { applyUser(); $('#toEmail').value = cfg.toEmail; renderSteps(); }
     else if (v === 'cards' && window.Cards) Cards.show();
     else if (v === 'quotes' && window.Quotes) Quotes.show();
+    else if (v === 'projects' && window.Projects) Projects.show();
   }
 
   /* ---------- email panel ---------- */

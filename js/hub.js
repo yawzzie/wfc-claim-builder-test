@@ -18,6 +18,7 @@
     leave: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',
     claim: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
     quote: '<path d="M7 3h8l4 4v14H7z"/><path d="M15 3v4h4M10 12h6M10 16h6"/>',
+    proj: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 9v6M12 9v3M16 9v8"/>',
     chevron: '<path d="M9 6l6 6-6 6"/>',
     back: '<path d="M15 6l-6 6 6 6"/>',
     out: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/>',
@@ -32,6 +33,9 @@
     { id: 'hr', name: 'HR', icon: 'hr', fns: [
       { id: 'leave', name: 'Leave', view: 'leave', icon: 'leave', desc: 'Apply for leave. Add your MC and the dates fill in.' },
       { id: 'claim', name: 'Claims', view: 'claim', icon: 'claim', desc: 'Your monthly expenses and toll, ready to send.' },
+    ] },
+    { id: 'pm', name: 'Project management', icon: 'proj', fns: [
+      { id: 'projects', name: 'Projects', view: 'projects', icon: 'proj', desc: 'Every project: status, next meeting and remarks.' },
     ] },
   ];
   const FN = {};

@@ -8,7 +8,7 @@
    In admin_ (docs/inbox-admin.gs), right after  cache.remove('admin-fails');  add:
         if (ACC_ADMIN[b.action]) return adminAccounts_(b, props);
 
-   Where things are kept: one script property per account, "ACC:<email>" = { name, salt, hash, status, tv, created } (private to the script, not in the shared sheet).
+   Where things are kept: one script property per account, "ACC:<email>" = { name, salt, hash, status, tv, created, pm (false = may not edit projects) } (private to the script, not in the shared sheet).
    A password is never stored: only a salted, repeated hash of it. A session is a signed token (email, expiry, tv); changing a password or turning an account off
    raises `tv`, so every old session stops working at once. Five wrong passwords for one email lock that email for 15 minutes. */
 
@@ -98,7 +98,7 @@ function accList_(props) {
   var all = props.getProperties(), out = [];
   Object.keys(all).forEach(function (k) {
     if (k.indexOf(ACC_PREFIX) !== 0) return;
-    try { var a = JSON.parse(all[k]); out.push({ email: k.slice(ACC_PREFIX.length), name: a.name || '', status: a.status || 'active', created: a.created || '' }); } catch (e) { /* skip a damaged one */ }
+    try { var a = JSON.parse(all[k]); out.push({ email: k.slice(ACC_PREFIX.length), name: a.name || '', status: a.status || 'active', created: a.created || '', pm: a.pm !== false }); } catch (e) { /* skip a damaged one */ }
   });
   out.sort(function (x, y) { return (x.name || x.email).toLowerCase() < (y.name || y.email).toLowerCase() ? -1 : 1; });
   return out;
@@ -128,7 +128,8 @@ function adminAccounts_(b, props) {
   } else if (b.action === 'adminSetAccount') {
     a = accGet_(props, email);
     if (!a) throw fail_('There is no account for that email.');
-    if (b.status === 'removed') props.deleteProperty(ACC_PREFIX + email);
+    if (typeof b.pm === 'boolean') { a.pm = b.pm; accSave_(props, email, a); }       // Can edit projects (docs/inbox-projects.gs); nobody is signed out
+    else if (b.status === 'removed') props.deleteProperty(ACC_PREFIX + email);
     else if (b.status === 'active' || b.status === 'off') { a.status = b.status; a.tv = (a.tv || 1) + 1; accSave_(props, email, a); }
     else throw fail_('Unknown status.');
   }

@@ -14,11 +14,14 @@ var FLOW_COLLS = { quotes: 1, qclients: 1, qsettings: 1, profile: 1, contacts: 1
 var FLOW_MAX_DOC = 400000;            // characters for one item
 var FLOW_MAX_ITEMS = 3000;            // items in one request
 
-function flowFolder_(props, email) {
+function flowRoot_(props) {
   var rootId = props.getProperty('FLOW_FOLDER_ID'), root = null;
   if (rootId) { try { root = DriveApp.getFolderById(rootId); } catch (e) { root = null; } }
   if (!root) { root = DriveApp.createFolder('Flow data'); props.setProperty('FLOW_FOLDER_ID', root.getId()); }
-  var it = root.getFoldersByName(email);
+  return root;
+}
+function flowFolder_(props, email) {
+  var root = flowRoot_(props), it = root.getFoldersByName(email);
   return it.hasNext() ? it.next() : root.createFolder(email);
 }
 function flowPhotoDrop_(folder, id, which) {

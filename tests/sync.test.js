@@ -54,11 +54,11 @@ const sandbox = {
   },
 };
 vm.createContext(sandbox);
-for (const f of ['inbox-accounts.gs', 'inbox-sync.gs']) vm.runInContext(fs.readFileSync(__dirname + '/../docs/' + f, 'utf8'), sandbox);
+for (const f of ['inbox-accounts.gs', 'inbox-sync.gs', 'inbox-projects.gs']) vm.runInContext(fs.readFileSync(__dirname + '/../docs/' + f, 'utf8'), sandbox);
 const plain = (v) => JSON.parse(JSON.stringify(v));
 /* what route_ does: run one action, answer { ok:false, error, code } for a refusal */
 function serve(body) {
-  const fn = { login: 'login_', sync: 'sync_', syncPing: 'syncPing_', syncPhotoPut: 'syncPhotoPut_', syncPhotoGet: 'syncPhotoGet_' }[body.action];
+  const fn = { login: 'login_', sync: 'sync_', syncPing: 'syncPing_', syncPhotoPut: 'syncPhotoPut_', syncPhotoGet: 'syncPhotoGet_', projects: 'projects_', projectSave: 'projects_', projectDelete: 'projects_', projectNote: 'projects_', projectTask: 'projects_' }[body.action];
   try { return plain(sandbox[fn](plain(body))); } catch (e) { if (!e.userMessage) throw e; return { ok: false, error: e.userMessage, code: e.code }; }
 }
 const adminMake = (email, name) => sandbox.adminAccounts_({ action: 'adminCreateAccount', email, name, password: 'long-enough-1' }, sandbox.PropertiesService.getScriptProperties());
@@ -226,6 +226,71 @@ const quote = (no, total) => ({ status: 'draft', quo_no: no, date: '2026-12-09',
   const keep = JSON.stringify(flaky.meta); const tok = flaky.token; flaky.token = 'broken';
   await assert.rejects(flaky.sync()); assert.strictEqual(JSON.stringify(flaky.meta), keep, 'the sync record is untouched by a failed run');
   flaky.token = tok; r = await flaky.sync(); assert.strictEqual(r.pushed, 1); await phone.sync(); assert.ok(phone.q().some((x) => x.quo_no === 'F-1'));
+
+  // ---- projects (docs/inbox-projects.gs): one shared list; editors see all, others only the projects they are on ----
+  const P = sandbox.PropertiesService.getScriptProperties();
+  adminMake('pm@wfc.com', 'Pat'); adminMake('tech@wfc.com', 'Tom');
+  const pm = signIn('pm@wfc.com'), tech = signIn('tech@wfc.com');
+  const pj = (token, action, extra) => serve(Object.assign({ action, token }, extra));
+  r = pj(pm, 'projects'); assert.deepStrictEqual([r.ok, r.canEdit, r.projects.length], [true, true, 0], 'every account starts able to edit, the list starts empty');
+  assert.ok(sandbox.accList_(P).every((a) => a.pm === true), 'the admin page sees everyone ticked');
+  assert.ok(!r.people.some((x) => x.email === 'amy@wfc.com'), 'a turned-off account is not offered as a project person');
+  r = pj(pm, 'projectSave', { project: { id: 'proj-0001', name: '  AMR for Fujimoto ', client: 'Fujimoto', status: 'In progress', meeting: 1767000000000, remarks: 'Site survey done', people: ['TECH@wfc.com', 'ghost@wfc.com', 'tech@wfc.com'] } });
+  assert.deepStrictEqual(r.projects[0].people, ['tech@wfc.com'], 'people are real accounts, once each, any capitals');
+  assert.deepStrictEqual([r.projects[0].name, r.projects[0].updatedBy, r.projects[0].createdBy], ['AMR for Fujimoto', 'pm@wfc.com', 'pm@wfc.com']);
+  pj(pm, 'projectSave', { project: { id: 'proj-0002', name: 'Internal AI pilot', status: 'Nonsense' } });
+  r = pj(pm, 'projects'); assert.strictEqual(r.projects.length, 2); assert.strictEqual(r.projects.find((p) => p.id === 'proj-0002').status, 'Planning', 'an unknown status becomes Planning');
+  assert.match(pj(pm, 'projectSave', { project: { id: 'proj-0003', name: ' ' } }).error, /project name/);
+  assert.strictEqual(pj(pm, 'projectSave', { project: { id: '../x', name: 'A' } }).ok, false);
+  // the admin unticks Tom: he sees only his project and cannot change anything
+  sandbox.adminAccounts_({ action: 'adminSetAccount', email: 'tech@wfc.com', pm: false }, P);
+  assert.strictEqual(sandbox.accList_(P).find((a) => a.email === 'tech@wfc.com').pm, false);
+  r = pj(tech, 'projects'); assert.deepStrictEqual([r.canEdit, r.projects.map((p) => p.id)], [false, ['proj-0001']], 'a viewer sees only the projects they are on');
+  assert.strictEqual(r.people.find((x) => x.email === 'pm@wfc.com').name, 'Pat', 'and the names of the people on them');
+  assert.strictEqual(pj(tech, 'projectSave', { project: { id: 'proj-0001', name: 'Hijack' } }).code, 403, 'a viewer cannot save');
+  assert.strictEqual(pj(tech, 'projectDelete', { id: 'proj-0001' }).code, 403, 'or delete');
+  assert.strictEqual(pj(tech, 'projects').ok, true, 'unticking does not sign anyone out');
+  // tasks, notes and the timeline (the timeline is written by the inbox only)
+  const one = (token) => pj(token, 'projects').projects.find((p) => p.id === 'proj-0001');
+  assert.deepStrictEqual(one(pm).log.map((e) => e.k), ['created'], 'a new project starts its timeline');
+  r = pj(pm, 'projectTask', { id: 'proj-0001', op: 'add', task: { id: 'task-0001', title: 'Send the floor plan', who: 'tech@wfc.com', due: '2026-12-20' } });
+  assert.deepStrictEqual(one(pm).tasks.map((t) => [t.title, t.who, t.due, t.done]), [['Send the floor plan', 'tech@wfc.com', '2026-12-20', false]]);
+  pj(pm, 'projectTask', { id: 'proj-0001', op: 'add', task: { id: 'task-0002', title: 'Book the site visit', who: 'pm@wfc.com' } });
+  assert.match(pj(pm, 'projectTask', { id: 'proj-0001', op: 'add', task: { id: 'task-0003', title: ' ' } }).error, /what needs doing/);
+  assert.match(pj(pm, 'projectTask', { id: 'proj-0001', op: 'add', task: { id: 'task-0003', title: 'X', who: 'ghost@wfc.com' } }).error, /no account/);
+  assert.match(pj(pm, 'projectTask', { id: 'proj-0001', op: 'add', task: { id: 'task-0003', title: 'X', due: '20 Dec' } }).error, /due date/);
+  assert.strictEqual(pj(tech, 'projectTask', { id: 'proj-0001', op: 'add', task: { id: 'task-0003', title: 'Mine' } }).code, 403, 'a viewer cannot add tasks');
+  assert.strictEqual(pj(tech, 'projectTask', { id: 'proj-0001', op: 'done', taskId: 'task-0002' }).code, 403, 'or tick someone else\'s');
+  r = pj(tech, 'projectTask', { id: 'proj-0001', op: 'done', taskId: 'task-0001' });
+  assert.strictEqual(r.projects[0].tasks.find((t) => t.id === 'task-0001').done, true, 'but ticks their own');
+  r = pj(tech, 'projectNote', { id: 'proj-0001', text: '  Floor plan sent by email.  ' });
+  assert.deepStrictEqual(r.projects[0].log.slice(-2).map((e) => [e.k, e.by, e.what || e.text]), [['task', 'tech@wfc.com', 'done'], ['note', 'tech@wfc.com', 'Floor plan sent by email.']], 'a person on the project adds notes');
+  assert.match(pj(tech, 'projectNote', { id: 'proj-0001', text: '' }).error, /note first/);
+  assert.strictEqual(pj(tech, 'projectNote', { id: 'proj-0002', text: 'sneaky' }).code, 404, 'nobody writes on a project they are not on');
+  assert.strictEqual(pj(tech, 'projectTask', { id: 'proj-0002', op: 'done', taskId: 'x' }).code, 404);
+  // a task for someone not yet on the project puts them on it, so they can see it
+  pj(pm, 'projectTask', { id: 'proj-0002', op: 'add', task: { id: 'task-0009', title: 'Quote the pilot', who: 'tech@wfc.com' } });
+  assert.deepStrictEqual(pj(tech, 'projects').projects.map((p) => p.id).sort(), ['proj-0001', 'proj-0002']);
+  // saving the details logs what changed, and keeps the tasks and the timeline
+  r = pj(pm, 'projectSave', { project: { id: 'proj-0001', name: 'AMR for Fujimoto Sdn Bhd', client: 'Fujimoto', status: 'On hold', meeting: 1767100000000, remarks: 'Site survey done', people: ['tech@wfc.com'] } });      // Pat was put on it by their task; taken off here
+  const p1 = one(pm), last = p1.log.slice(-4);
+  assert.deepStrictEqual(last.map((e) => e.k), ['status', 'meeting', 'people', 'edit']);
+  assert.deepStrictEqual([last[0].from, last[0].to, last[1].from, last[1].to, last[2].removed, last[3].fields], ['In progress', 'On hold', 1767000000000, 1767100000000, ['pm@wfc.com'], ['name']]);
+  assert.strictEqual(p1.tasks.length, 2, 'the tasks are kept when the details are saved');
+  assert.ok(p1.log.some((e) => e.k === 'note'), 'and so are the notes');
+  pj(pm, 'projectSave', { project: Object.assign({}, p1, { log: [{ k: 'note', text: 'forged' }], tasks: [] }) });
+  assert.ok(!one(pm).log.some((e) => e.text === 'forged') && one(pm).tasks.length === 2, 'the page cannot write the timeline or the tasks through a save');
+  r = pj(pm, 'projectTask', { id: 'proj-0001', op: 'remove', taskId: 'task-0002' });
+  assert.deepStrictEqual(one(pm).tasks.map((t) => t.id), ['task-0001']); assert.strictEqual(one(pm).log.slice(-1)[0].what, 'removed');
+  // an edit keeps who made it; a delete is gone for everyone
+  const made = pj(pm, 'projects').projects.find((p) => p.id === 'proj-0001').created;
+  r = pj(pm, 'projectSave', { project: { id: 'proj-0001', name: 'AMR for Fujimoto', status: 'Done', people: ['tech@wfc.com'] } });
+  assert.deepStrictEqual([r.projects.find((p) => p.id === 'proj-0001').created, r.projects.find((p) => p.id === 'proj-0001').status], [made, 'Done']);
+  pj(pm, 'projectDelete', { id: 'proj-0001' }); assert.deepStrictEqual(pj(tech, 'projects').projects.map((p) => p.id), ['proj-0002'], 'the deleted project is gone for everyone');
+  assert.strictEqual(pj(pm, 'projectDelete', { id: 'proj-0001' }).code, 404);
+  assert.strictEqual(pj('nope', 'projects').code, 401, 'no session, no projects');
+  const root = [...folders.values()].find((f) => f.name === 'Flow data');
+  assert.ok(root.files.some((f) => f.name === 'projects.json'), 'kept as one file in the Flow data folder');
 
   console.log('sync.test.js: all checks passed');
 })().catch((e) => { console.error(e); process.exit(1); });

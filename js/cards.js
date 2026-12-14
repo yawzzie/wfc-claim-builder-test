@@ -585,5 +585,5 @@ Use an empty string for anything that is not on the card or cannot be read. Neve
   // another device changed something: take it in (the list on this screen, if it is the one showing)
   root.addEventListener('flow-synced', async () => { try { await load(); } catch (e) { return; } if (S.screen === 'home' && view.firstChild && !view.hidden) render(); });
 
-  return Object.assign({ show, addFiles, stats, openMe, profile: me, syncIO }, pure);
+  return Object.assign({ show, addFiles, stats, openMe, profile: me, syncIO, dialog }, pure);          // dialog: also used by js/projects.js
 });

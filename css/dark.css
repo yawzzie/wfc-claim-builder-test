@@ -26,7 +26,7 @@ html[data-theme="dark"] .line, html[data-theme="dark"] .chip, html[data-theme="d
 html[data-theme="dark"] .acmenu, html[data-theme="dark"] .catmenu, html[data-theme="dark"] .loginpane, html[data-theme="dark"] .lhic, html[data-theme="dark"] .sdot, html[data-theme="dark"] kbd, html[data-theme="dark"] .trips td,
 html[data-theme="dark"] .mainnav .tab.on,
 html[data-theme="dark"] .hb-tile, html[data-theme="dark"] .hb-metric, html[data-theme="dark"] .hb-search input,
-html[data-theme="dark"] .cd-btn.ghost, html[data-theme="dark"] #viewCards input[type=time], html[data-theme="dark"] #viewCards input[type=search], html[data-theme="dark"] .cd-row, html[data-theme="dark"] .cd-menu, html[data-theme="dark"] .cd-dlg,
+html[data-theme="dark"] .cd-btn.ghost, html[data-theme="dark"] :is(#viewCards, .cd-dlg) input[type=time], html[data-theme="dark"] :is(#viewCards, #viewProjects) input[type=search], html[data-theme="dark"] .cd-row, html[data-theme="dark"] .cd-menu, html[data-theme="dark"] .cd-dlg,
 html[data-theme="dark"] .qt-desc, html[data-theme="dark"] .qt-dlg, html[data-theme="dark"] .qt-menu, html[data-theme="dark"] .qt-pop, html[data-theme="dark"] .qt-colours button.none { background: var(--surface); }
 html[data-theme="dark"] .card { border-color: var(--line); box-shadow: none; }
 
@@ -58,3 +58,4 @@ html[data-theme="dark"] .theme-btn .t-moon { display: none; }
 
 /* guidance text */
 html[data-theme="dark"] { --tip-bg: #e8ecf8; --tip-fg: #0d1324; --ad-bg: #151c32; }
+html[data-theme="dark"] .pj-table thead th, html[data-theme="dark"] .pj-views { background: var(--surface-2); }
