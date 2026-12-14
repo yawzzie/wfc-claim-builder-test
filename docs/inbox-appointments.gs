@@ -15,7 +15,7 @@
 var APPT_KEEP_DAYS = 30;
 
 function apptNotify_(emails) {
-  var cache = CacheService.getScriptCache(), v = String(Date.now());
+  var cache = CacheService.getScriptCache(), v = Utilities.getUuid();          // never the same twice (two changes can land in the same millisecond)
   emails.forEach(function (e) { cache.put('flowinv:' + e, v, 21600); });
 }
 /* what the page sent -> a clean appointment; invitees must be existing accounts, never the maker */
