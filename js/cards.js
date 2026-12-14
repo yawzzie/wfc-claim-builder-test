@@ -436,7 +436,6 @@ Use an empty string for anything that is not on the card or cannot be read. Neve
       const p = me(), N = root.Notification, U = root.Auth.get() || {}, apiUrl = root.FlowDashApi ? root.FlowDashApi() : '';
       const canPw = U.provider === 'account' && !!U.token && !!apiUrl && !!root.Accounts;          // only a person who signed in with an email and password
       const menuHtml = canPw ? `<div class="cd-more">${dotsBtn}<div class="cd-menu" id="cdMenu" role="menu" hidden><button type="button" role="menuitem" id="cdPwOpen">Change password</button></div></div>` : '';
-      const syncHtml = canPw && root.FlowSync ? '<h3 class="cd-h3">Sync</h3><p class="muted" id="cdSyncNote"></p><div class="cd-actions"><button class="ghost" type="button" id="cdSyncNow">Sync now</button></div>' : '';
       view.innerHTML = page('Your details', 'Used in the message you send.',
         `<form class="cd-form">
           ${field('Your name', 'name', p.name, 'required')}
@@ -450,13 +449,14 @@ Use an empty string for anything that is not on the card or cannot be read. Neve
         <h3 class="cd-h3">Meeting alerts</h3>
         <p class="muted">${!N ? 'Put Flow on your home screen to allow alerts.' : N.permission === 'granted' ? 'Alerts are on: 1 hour before a meeting, while Flow is open.' : N.permission === 'denied' ? 'Notifications are blocked for Flow in this phone or browser.' : 'Get an alert 1 hour before a meeting, while Flow is open. For alerts when it is closed, add the meeting to your calendar.'}</p>
         ${N && N.permission === 'default' ? '<div class="cd-actions"><button class="ghost" type="button" id="cdNotify">Turn on alerts</button></div>' : ''}
-        ${syncHtml}${menuHtml}`);
+        ${menuHtml}`);
       /* these details are opened from the account menu, not from Clients, so back and Save return to the Home page */
       const toHome = () => { S.screen = 'home'; S.id = null; root.location.hash = '#/home'; };
+      const toMe = () => { S.screen = 'home'; S.id = null; root.location.hash = '#/me'; };          // Save: back to the profile, which shows the new name
       const bb = $('.cd-backbtn'); bb.removeAttribute('data-go'); bb.setAttribute('aria-label', 'Back to home'); bb.title = 'Home'; bb.onclick = toHome;
       $('form').onsubmit = (e) => {
         e.preventDefault();
-        try { root.localStorage.setItem(ME(), JSON.stringify(formData(e.target))); nudge(); toHome(); } catch (x) { say('Could not save on this device.'); }
+        try { root.localStorage.setItem(ME(), JSON.stringify(formData(e.target))); nudge(); root.dispatchEvent(new root.CustomEvent('flow-profile')); toMe(); } catch (x) { say('Could not save on this device.'); }
       };
       if (canPw) {
         wireMenu();
@@ -479,15 +479,6 @@ Use an empty string for anything that is not on the card or cannot be read. Neve
             btn.disabled = false;
           };
         };
-      }
-      if (syncHtml) {
-        const note = $('#cdSyncNote'), btn = $('#cdSyncNow'), FS = root.FlowSync;
-        const paint = () => {
-          const st = FS.status(), t = st.last ? new Date(st.last).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
-          note.textContent = 'Your clients, quotations and details are kept in the company Drive and are the same on every device you sign in on. ' + (st.error ? 'The last try did not work: ' + st.error + '.' : t ? 'Last synced at ' + t + '.' : 'Not synced yet.');
-        };
-        paint();
-        btn.onclick = async () => { btn.disabled = true; note.textContent = 'Syncing…'; await FS.now(); paint(); btn.disabled = false; if (!FS.status().error && root.Tip) root.Tip.toast('Synced.', 'ok'); };
       }
       if ($('#cdNotify')) $('#cdNotify').onclick = () => N.requestPermission().then(() => { render(); remind(); });
     },

@@ -663,17 +663,24 @@
 
   /* ---------- the login page ---------- */
   const msClientId = () => String(cfg.msClientId || DEFAULTS.msClientId || '').trim();
-  function unlock() {
-    document.body.classList.remove('locked');
-    Hub.enter();
+  /* the name and picture letters in the account menu: the name in Your details first, else the account's */
+  function paintWho() {
     const email = S.user && S.user.email ? S.user.email : '';
-    const name = (S.user && S.user.name) || (email ? email.split('@')[0] : '');
-    const initials = name ? (email && !(S.user && S.user.name) ? name[0] : name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('')).toUpperCase() : 'G';
+    const given = ((window.Cards && Cards.profile && Cards.profile().name) || (S.user && S.user.name) || '').trim();
+    const name = given || (email ? email.split('@')[0] : '');
+    const initials = name ? (email && !given ? name[0] : name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('')).toUpperCase() : 'G';
     $('#who').hidden = false;
     $('#avatarText').textContent = $('#avatarText2').textContent = initials;
     $('#whoName').textContent = name || 'Guest';
     $('#whoEmail').textContent = email || 'Not signed in';
-    $('#btnSignOut span').textContent = email ? 'Sign out' : 'Sign in';
+  }
+  window.addEventListener('flow-profile', () => { if (S.user) paintWho(); });         // saved in Your details
+  window.addEventListener('flow-synced', () => { if (S.user) paintWho(); });          // changed on another device
+  function unlock() {
+    document.body.classList.remove('locked');
+    Hub.enter();
+    paintWho();
+    $('#btnSignOut span').textContent = S.user && S.user.email ? 'Sign out' : 'Sign in';
     applyUser();
     window.FlowAuthLost = () => { try { sessionStorage.setItem('wfc-login-note', '1'); } catch (x) { /* no storage */ } Draft.flush(draftSnapshot); Auth.signOut(); location.reload(); };
     if (S.user && S.user.provider === 'account' && window.FlowSync) FlowSync.start();

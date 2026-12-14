@@ -51,7 +51,9 @@
     const hr = (now || new Date()).getHours();
     return `Good ${hr < 12 ? 'morning' : hr < 18 ? 'afternoon' : 'evening'}${name ? ', ' + name : ''}`;
   }
-  const firstName = (user) => String((user && user.name) || '').trim().split(/\s+/)[0] || '';
+  // the name shown for the signed-in person: the one in Your details, else the account's
+  const nameOf = (user) => { const p = root.Cards && root.Cards.profile && root.Cards.profile(); return String((p && p.name) || (user && user.name) || '').trim(); };
+  const firstName = (user) => nameOf(user).split(/\s+/)[0] || '';
   /* what is waiting today: x = { due (Remind.due), claimed, draft, meetings: [{ name, label }] } -> [{ icon, text, sub: [parts], go, tone }] */
   function todayItems(x) {
     const items = [];
@@ -151,7 +153,7 @@
 
   /* the Me page lists whatever the account menu in the top bar offers right now, so the two never differ */
   function paintMe() {
-    const user = root.Auth && root.Auth.get(), name = (user && user.name) || '', email = (user && user.email) || '';
+    const user = root.Auth && root.Auth.get(), name = nameOf(user), email = (user && user.email) || '';
     const initials = (name ? name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('') : (email[0] || 'G')).toUpperCase();
     const items = Array.from(doc.querySelectorAll('#acMenu [role=menuitem]')).filter((b) => !b.hidden && !b.classList.contains('theme-btn'));      // dark mode is the sun/moon button on a phone
     $('#viewMe').replaceChildren(
@@ -167,9 +169,9 @@
 
   /* the person at the bottom of the sidebar (computer only): opens Me; the arrow signs out, the same as the account menu */
   function paintUser() {
-    const user = root.Auth && root.Auth.get(), name = (user && user.name) || '', email = (user && user.email) || '';
+    const user = root.Auth && root.Auth.get(), name = nameOf(user), email = (user && user.email) || '';
     const set = (id, t) => { const e = $(id); if (e) e.textContent = t; };
-    set('#hnAv', (name ? name.split(/s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('') : (email[0] || 'G')).toUpperCase());
+    set('#hnAv', (name ? name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('') : (email[0] || 'G')).toUpperCase());
     set('#hnName', name || 'Guest'); set('#hnSub', email || 'Not signed in');
     const out = $('#hnOut'); if (out) { const t = email ? 'Sign out' : 'Sign in'; out.title = t; out.setAttribute('aria-label', t); }
   }
