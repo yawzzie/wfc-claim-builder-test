@@ -221,7 +221,7 @@
     try {
       const r = await root.Accounts.sync(api, u.token, { action: 'syncPing' });
       pingDelay = PING_MS;
-      root.dispatchEvent(new root.CustomEvent('flow-ping', { detail: { inv: r.inv == null ? '' : String(r.inv) } }));          // js/appts.js: a new stamp means the appointments changed
+      root.dispatchEvent(new root.CustomEvent('flow-ping', { detail: r }));          // js/shared.js: a new inv, todo or proj stamp means the appointments, the to-do list or the projects changed
       const meta = ls.get(metaKey(u.email)) || {};
       if (r.ver === '' || String(r.ver) !== String(meta.ver == null ? '' : meta.ver)) { await once(); if (S.error) slower(); }
     } catch (e) {

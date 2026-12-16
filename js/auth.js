@@ -17,7 +17,7 @@
 
   // a stored login is only a login when it has the right shape
   function clean(u) {
-    if (u && u.provider === 'account' && /@/.test(u.email || '') && u.token) return { provider: 'account', email: u.email, name: u.name || '', token: String(u.token) };
+    if (u && u.provider === 'account' && /@/.test(u.email || '') && u.token) return Object.assign({ provider: 'account', email: u.email, name: u.name || '', token: String(u.token) }, u.free ? { free: true } : null);          // free: a freelancer, who sees only Project management
     return null;
   }
 
@@ -49,13 +49,20 @@
     if (root.Outlook && root.Outlook.forget) root.Outlook.forget();
   }
 
+  // WFC staff or freelancer, when the admin changed it after this person signed in
+  function setFree(free) {
+    const put = (u) => { const n = Object.assign({}, u); delete n.free; return free ? Object.assign(n, { free: true }) : n; };
+    const u = read('sessionStorage', KEY); if (u) write('sessionStorage', KEY, put(u));
+    const k = read('localStorage', KEEP); if (k && k.user) write('localStorage', KEEP, Object.assign({}, k, { user: put(k.user) }));
+  }
+
   // a new session token after the password was changed: kept wherever the login is kept
   function setToken(token) {
     const u = read('sessionStorage', KEY); if (u && u.provider === 'account') write('sessionStorage', KEY, Object.assign({}, u, { token }));
     const k = read('localStorage', KEEP); if (k && k.user && k.user.provider === 'account') write('localStorage', KEEP, Object.assign({}, k, { user: Object.assign({}, k.user, { token }) }));
   }
 
-  const api = { get, set, clear, signOut, keepPref, setKeepPref, setToken };
+  const api = { get, set, clear, signOut, keepPref, setKeepPref, setToken, setFree };
   root.Auth = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

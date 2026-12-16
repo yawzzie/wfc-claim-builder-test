@@ -54,11 +54,11 @@ const sandbox = {
   },
 };
 vm.createContext(sandbox);
-for (const f of ['inbox-accounts.gs', 'inbox-sync.gs', 'inbox-projects.gs', 'inbox-appointments.gs']) vm.runInContext(fs.readFileSync(__dirname + '/../docs/' + f, 'utf8'), sandbox);
+for (const f of ['inbox-accounts.gs', 'inbox-sync.gs', 'inbox-projects.gs', 'inbox-appointments.gs', 'inbox-todos.gs']) vm.runInContext(fs.readFileSync(__dirname + '/../docs/' + f, 'utf8'), sandbox);
 const plain = (v) => JSON.parse(JSON.stringify(v));
 /* what route_ does: run one action, answer { ok:false, error, code } for a refusal */
 function serve(body) {
-  const fn = { login: 'login_', sync: 'sync_', syncPing: 'syncPing_', syncPhotoPut: 'syncPhotoPut_', syncPhotoGet: 'syncPhotoGet_', projects: 'projects_', projectSave: 'projects_', projectDelete: 'projects_', projectNote: 'projects_', projectTask: 'projects_', appts: 'appts_', apptSave: 'appts_', apptReply: 'appts_', apptCancel: 'appts_' }[body.action];
+  const fn = { login: 'login_', sync: 'sync_', syncPing: 'syncPing_', syncPhotoPut: 'syncPhotoPut_', syncPhotoGet: 'syncPhotoGet_', projects: 'projects_', projectSave: 'projects_', projectDelete: 'projects_', projectNote: 'projects_', projectTask: 'projects_', projectMove: 'projects_', projectLog: 'projects_', me: 'me_', appts: 'appts_', apptSave: 'appts_', apptReply: 'appts_', apptCancel: 'appts_', todos: 'todos_', todoSave: 'todos_', todoSeen: 'todos_', todoDelete: 'todos_' }[body.action];
   try { return plain(sandbox[fn](plain(body))); } catch (e) { if (!e.userMessage) throw e; return { ok: false, error: e.userMessage, code: e.code }; }
 }
 const adminMake = (email, name) => sandbox.adminAccounts_({ action: 'adminCreateAccount', email, name, password: 'long-enough-1' }, sandbox.PropertiesService.getScriptProperties());
@@ -227,70 +227,114 @@ const quote = (no, total) => ({ status: 'draft', quo_no: no, date: '2026-12-09',
   await assert.rejects(flaky.sync()); assert.strictEqual(JSON.stringify(flaky.meta), keep, 'the sync record is untouched by a failed run');
   flaky.token = tok; r = await flaky.sync(); assert.strictEqual(r.pushed, 1); await phone.sync(); assert.ok(phone.q().some((x) => x.quo_no === 'F-1'));
 
-  // ---- projects (docs/inbox-projects.gs): one shared list; editors see all, others only the projects they are on ----
-  const P = sandbox.PropertiesService.getScriptProperties();
+  // ---- projects (docs/inbox-projects.gs): WFC editors see and change all; everyone on a project, freelancers too, works on its tasks and remarks ----
+  const P = sandbox.PropertiesService.getScriptProperties(), Projects = require('../js/projects.js');
+  const admin = (o) => sandbox.adminAccounts_(Object.assign({ password: 'long-enough-1' }, o), P);
   adminMake('pm@wfc.com', 'Pat'); adminMake('tech@wfc.com', 'Tom');
-  const pm = signIn('pm@wfc.com'), tech = signIn('tech@wfc.com');
-  const pj = (token, action, extra) => serve(Object.assign({ action, token }, extra));
-  r = pj(pm, 'projects'); assert.deepStrictEqual([r.ok, r.canEdit, r.projects.length], [true, true, 0], 'every account starts able to edit, the list starts empty');
-  assert.ok(sandbox.accList_(P).every((a) => a.pm === true), 'the admin page sees everyone ticked');
-  assert.ok(!r.people.some((x) => x.email === 'amy@wfc.com'), 'a turned-off account is not offered as a project person');
-  r = pj(pm, 'projectSave', { project: { id: 'proj-0001', name: '  AMR for Fujimoto ', client: 'Fujimoto', status: 'In progress', meeting: 1767000000000, remarks: 'Site survey done', people: ['TECH@wfc.com', 'ghost@wfc.com', 'tech@wfc.com'] } });
-  assert.deepStrictEqual(r.projects[0].people, ['tech@wfc.com'], 'people are real accounts, once each, any capitals');
-  assert.deepStrictEqual([r.projects[0].name, r.projects[0].updatedBy, r.projects[0].createdBy], ['AMR for Fujimoto', 'pm@wfc.com', 'pm@wfc.com']);
-  pj(pm, 'projectSave', { project: { id: 'proj-0002', name: 'Internal AI pilot', status: 'Nonsense' } });
-  r = pj(pm, 'projects'); assert.strictEqual(r.projects.length, 2); assert.strictEqual(r.projects.find((p) => p.id === 'proj-0002').status, 'Planning', 'an unknown status becomes Planning');
-  assert.match(pj(pm, 'projectSave', { project: { id: 'proj-0003', name: ' ' } }).error, /project name/);
-  assert.strictEqual(pj(pm, 'projectSave', { project: { id: '../x', name: 'A' } }).ok, false);
-  // the admin unticks Tom: he sees only his project and cannot change anything
-  sandbox.adminAccounts_({ action: 'adminSetAccount', email: 'tech@wfc.com', pm: false }, P);
-  assert.strictEqual(sandbox.accList_(P).find((a) => a.email === 'tech@wfc.com').pm, false);
-  r = pj(tech, 'projects'); assert.deepStrictEqual([r.canEdit, r.projects.map((p) => p.id)], [false, ['proj-0001']], 'a viewer sees only the projects they are on');
-  assert.strictEqual(r.people.find((x) => x.email === 'pm@wfc.com').name, 'Pat', 'and the names of the people on them');
-  assert.strictEqual(pj(tech, 'projectSave', { project: { id: 'proj-0001', name: 'Hijack' } }).code, 403, 'a viewer cannot save');
-  assert.strictEqual(pj(tech, 'projectDelete', { id: 'proj-0001' }).code, 403, 'or delete');
-  assert.strictEqual(pj(tech, 'projects').ok, true, 'unticking does not sign anyone out');
-  // tasks, notes and the timeline (the timeline is written by the inbox only)
-  const one = (token) => pj(token, 'projects').projects.find((p) => p.id === 'proj-0001');
-  assert.deepStrictEqual(one(pm).log.map((e) => e.k), ['created'], 'a new project starts its timeline');
-  r = pj(pm, 'projectTask', { id: 'proj-0001', op: 'add', task: { id: 'task-0001', title: 'Send the floor plan', who: 'tech@wfc.com', due: '2026-12-20' } });
-  assert.deepStrictEqual(one(pm).tasks.map((t) => [t.title, t.who, t.due, t.done]), [['Send the floor plan', 'tech@wfc.com', '2026-12-20', false]]);
-  pj(pm, 'projectTask', { id: 'proj-0001', op: 'add', task: { id: 'task-0002', title: 'Book the site visit', who: 'pm@wfc.com' } });
-  assert.match(pj(pm, 'projectTask', { id: 'proj-0001', op: 'add', task: { id: 'task-0003', title: ' ' } }).error, /what needs doing/);
-  assert.match(pj(pm, 'projectTask', { id: 'proj-0001', op: 'add', task: { id: 'task-0003', title: 'X', who: 'ghost@wfc.com' } }).error, /no account/);
-  assert.match(pj(pm, 'projectTask', { id: 'proj-0001', op: 'add', task: { id: 'task-0003', title: 'X', due: '20 Dec' } }).error, /due date/);
-  assert.strictEqual(pj(tech, 'projectTask', { id: 'proj-0001', op: 'add', task: { id: 'task-0003', title: 'Mine' } }).code, 403, 'a viewer cannot add tasks');
-  assert.strictEqual(pj(tech, 'projectTask', { id: 'proj-0001', op: 'done', taskId: 'task-0002' }).code, 403, 'or tick someone else\'s');
-  r = pj(tech, 'projectTask', { id: 'proj-0001', op: 'done', taskId: 'task-0001' });
-  assert.strictEqual(r.projects[0].tasks.find((t) => t.id === 'task-0001').done, true, 'but ticks their own');
-  r = pj(tech, 'projectNote', { id: 'proj-0001', text: '  Floor plan sent by email.  ' });
-  assert.deepStrictEqual(r.projects[0].log.slice(-2).map((e) => [e.k, e.by, e.what || e.text]), [['task', 'tech@wfc.com', 'done'], ['note', 'tech@wfc.com', 'Floor plan sent by email.']], 'a person on the project adds notes');
-  assert.match(pj(tech, 'projectNote', { id: 'proj-0001', text: '' }).error, /note first/);
-  assert.strictEqual(pj(tech, 'projectNote', { id: 'proj-0002', text: 'sneaky' }).code, 404, 'nobody writes on a project they are not on');
-  assert.strictEqual(pj(tech, 'projectTask', { id: 'proj-0002', op: 'done', taskId: 'x' }).code, 404);
-  // a task for someone not yet on the project puts them on it, so they can see it
-  pj(pm, 'projectTask', { id: 'proj-0002', op: 'add', task: { id: 'task-0009', title: 'Quote the pilot', who: 'tech@wfc.com' } });
-  assert.deepStrictEqual(pj(tech, 'projects').projects.map((p) => p.id).sort(), ['proj-0001', 'proj-0002']);
-  // saving the details logs what changed, and keeps the tasks and the timeline
-  r = pj(pm, 'projectSave', { project: { id: 'proj-0001', name: 'AMR for Fujimoto Sdn Bhd', client: 'Fujimoto', status: 'On hold', meeting: 1767100000000, remarks: 'Site survey done', people: ['tech@wfc.com'] } });      // Pat was put on it by their task; taken off here
-  const p1 = one(pm), last = p1.log.slice(-4);
-  assert.deepStrictEqual(last.map((e) => e.k), ['status', 'meeting', 'people', 'edit']);
-  assert.deepStrictEqual([last[0].from, last[0].to, last[1].from, last[1].to, last[2].removed, last[3].fields], ['In progress', 'On hold', 1767000000000, 1767100000000, ['pm@wfc.com'], ['name']]);
-  assert.strictEqual(p1.tasks.length, 2, 'the tasks are kept when the details are saved');
-  assert.ok(p1.log.some((e) => e.k === 'note'), 'and so are the notes');
-  pj(pm, 'projectSave', { project: Object.assign({}, p1, { log: [{ k: 'note', text: 'forged' }], tasks: [] }) });
-  assert.ok(!one(pm).log.some((e) => e.text === 'forged') && one(pm).tasks.length === 2, 'the page cannot write the timeline or the tasks through a save');
-  r = pj(pm, 'projectTask', { id: 'proj-0001', op: 'remove', taskId: 'task-0002' });
-  assert.deepStrictEqual(one(pm).tasks.map((t) => t.id), ['task-0001']); assert.strictEqual(one(pm).log.slice(-1)[0].what, 'removed');
-  // an edit keeps who made it; a delete is gone for everyone
-  const made = pj(pm, 'projects').projects.find((p) => p.id === 'proj-0001').created;
-  r = pj(pm, 'projectSave', { project: { id: 'proj-0001', name: 'AMR for Fujimoto', status: 'Done', people: ['tech@wfc.com'] } });
-  assert.deepStrictEqual([r.projects.find((p) => p.id === 'proj-0001').created, r.projects.find((p) => p.id === 'proj-0001').status], [made, 'Done']);
-  pj(pm, 'projectDelete', { id: 'proj-0001' }); assert.deepStrictEqual(pj(tech, 'projects').projects.map((p) => p.id), ['proj-0002'], 'the deleted project is gone for everyone');
-  assert.strictEqual(pj(pm, 'projectDelete', { id: 'proj-0001' }).code, 404);
-  assert.strictEqual(pj('nope', 'projects').code, 401, 'no session, no projects');
+  admin({ action: 'adminCreateAccount', email: 'ali@free.com', name: 'Ali', free: true }); admin({ action: 'adminCreateAccount', email: 'bea@free.com', name: 'Bea', free: true });
+  const pm = signIn('pm@wfc.com'), tech = signIn('tech@wfc.com'), ali = signIn('ali@free.com'), bea = signIn('bea@free.com');
+  assert.deepStrictEqual(plain(sandbox.accList_(P)).filter((a) => a.free).map((a) => a.email), ['ali@free.com', 'bea@free.com'], 'the admin page knows who is a freelancer');
+  assert.strictEqual(serve({ action: 'login', email: 'ali@free.com', password: 'long-enough-1' }).user.free, true, 'and so does their own Flow');
+  const pj = (token, action, extra) => serve(Object.assign({ action, token }, extra)), ID = 'proj-0001', emails = (x) => x.people.map((p) => p.email).sort();
+
+  // a project from before remarks, checklists and comments is read as it is now; nothing written is lost
   const root = [...folders.values()].find((f) => f.name === 'Flow data');
-  assert.ok(root.files.some((f) => f.name === 'projects.json'), 'kept as one file in the Flow data folder');
+  root.createFile('projects.json', JSON.stringify({ items: { 'proj-old1': { id: 'proj-old1', name: 'Old one', client: 'C', status: 'In progress', meeting: 1767000000000, remarks: 'Survey done', people: ['tech@wfc.com'], created: 5, createdBy: 'pm@wfc.com', updated: 9, updatedBy: 'pm@wfc.com',
+    tasks: [{ id: 'task-old1', title: 'Plan', who: 'tech@wfc.com', due: '', done: true }, { id: 'task-old2', title: 'Quote', who: '', due: '2026-12-20', done: false }], log: [{ k: 'created', t: 5, by: 'pm@wfc.com' }, { k: 'note', t: 7, by: 'tech@wfc.com', text: 'Called them' }] } } }), 'application/json');
+  r = pj(pm, 'projects'); const o = r.projects[0];
+  assert.deepStrictEqual(o.notes.map((n) => [n.text, n.by]), [['Survey done', 'pm@wfc.com'], ['Called them', 'tech@wfc.com']], 'the old remarks and notes are the remarks now');
+  assert.deepStrictEqual(o.tasks.map((t) => [t.title, t.status, t.got]), [['Plan', 'Done', true], ['Quote', 'To do', true]]); assert.strictEqual(o.meeting, 1767000000000);
+  assert.ok(!('log' in o) && !('remarks' in o), 'the log does not travel with the list');
+  assert.deepStrictEqual(pj(pm, 'projectLog', { id: 'proj-old1' }).log.map((e) => e.k), ['created']);
+  pj(pm, 'projectMove', { id: 'proj-old1', status: 'On hold' });
+  assert.deepStrictEqual(pj(pm, 'projects').projects[0].notes.map((n) => n.text), ['Survey done', 'Called them'], 'and stay so once saved'); pj(pm, 'projectDelete', { id: 'proj-old1' });
+
+  // the page shows a change before the inbox answers: both must come to the same projects (times are compared as set or not set)
+  const TIMES = ['t', 'created', 'updated', 'doneAt'];
+  const tidy = (v) => (Array.isArray(v) ? v.map(tidy) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([n]) => n !== 'done' || 'text' in v).sort().map(([n, x]) => [n, TIMES.includes(n) ? !!x : n === 'seen' ? Object.keys(x).sort() : tidy(x)])) : v);
+  const did = (token, action, extra, why) => {
+    const before = pj(token, 'projects'), d = pj(token, action, extra);
+    assert.ok(d.ok, why + ': ' + d.error); assert.deepStrictEqual(tidy(Projects.apply(before, Object.assign({ action }, extra)).projects), tidy(d.projects), why); return d;
+  };
+  const heard = (token) => serve({ action: 'syncPing', token }).proj, proj = (token, id) => pj(token, 'projects').projects.find((p) => p.id === (id || ID));
+  r = did(pm, 'projectSave', { make: 1, project: { id: ID, name: 'AMR for Fujimoto', client: 'Fujimoto', people: ['tech@wfc.com', 'ali@free.com'] } }, 'a new project');
+  assert.deepStrictEqual([r.canEdit, r.free, r.projects[0].status, r.projects[0].createdBy], [true, false, 'Planning', 'pm@wfc.com']);
+  r = pj(pm, 'projectSave', { make: 1, project: { id: 'proj-0002', name: '  Internal pilot ', people: ['TECH@wfc.com', 'ghost@wfc.com', 'tech@wfc.com'] } });
+  assert.deepStrictEqual([r.projects[1].name, r.projects[1].people], ['Internal pilot', ['tech@wfc.com']], 'people are real accounts, once each, any capitals');
+  assert.match(pj(pm, 'projectSave', { make: 1, project: { id: 'proj-0003', name: ' ' } }).error, /project name/);
+  assert.strictEqual(pj(pm, 'projectSave', { make: 1, project: { id: '../x', name: 'A' } }).ok, false);
+  assert.strictEqual(pj(pm, 'projectSave', { project: { id: 'proj-0404', name: 'Back again' } }).code, 404, 'renaming a deleted project does not bring it back');
+  assert.deepStrictEqual(r.people.filter((x) => x.free).map((x) => x.email), ['ali@free.com', 'bea@free.com'], 'WFC sees who is a freelancer');
+  assert.ok(!r.people.some((x) => x.email === 'amy@wfc.com'), 'a turned-off account is not offered');
+
+  // who sees and may do what
+  admin({ action: 'adminSetAccount', email: 'tech@wfc.com', pm: false });
+  r = pj(tech, 'projects'); assert.deepStrictEqual([r.canEdit, r.projects.length], [false, 2], 'WFC staff without the tick see the projects they are on');
+  r = pj(ali, 'projects'); assert.deepStrictEqual([r.canEdit, r.free, r.projects.map((p) => p.id)], [false, true, [ID]], 'a freelancer sees only theirs, whatever the tick says');
+  assert.ok(!emails(r).includes('bea@free.com') && emails(r).includes('ali@free.com') && emails(r).includes('pm@wfc.com'), 'and never the freelancers of other projects');
+  assert.deepStrictEqual(pj(bea, 'projects').projects, []);
+  for (const t of [tech, ali]) {
+    assert.strictEqual(pj(t, 'projectSave', { project: { id: ID, name: 'Hijack' } }).code, 403, 'the details are for WFC project managers');
+    assert.strictEqual(pj(t, 'projectSave', { make: 1, project: { id: 'proj-0009', name: 'Mine' } }).code, 403, 'so is making one'); assert.strictEqual(pj(t, 'projectDelete', { id: ID }).code, 403);
+  }
+  assert.strictEqual(pj(ali, 'projectLog', { id: ID }).code, 403, 'the activity log is for WFC'); assert.strictEqual(pj(tech, 'projectLog', { id: ID }).ok, true);
+  for (const [a, x] of [['projectTask', { op: 'add', task: { id: 'task-0099', title: 'x' } }], ['projectNote', { note: { id: 'note-0099', text: 'x' } }], ['projectMove', { status: 'Done' }], ['projectLog', {}]]) {
+    assert.ok(pj(bea, a, Object.assign({ id: ID }, x)).code >= 403, 'someone not on it cannot ' + a);
+  }
+
+  // tasks: everyone on the project
+  const T = (token, op, extra, why) => did(token, 'projectTask', Object.assign({ id: ID, op }, extra), why), tsk = (token, id) => proj(token).tasks.find((t) => t.id === id);
+  T(ali, 'add', { task: { id: 'task-0001', title: 'Send the floor plan' } }, 'a freelancer adds a task');
+  assert.strictEqual(proj(pm).status, 'Planning', 'adding one does not start the project');
+  const aliHeard = heard(ali), beaHeard = heard(bea);
+  T(pm, 'set', { task: { id: 'task-0001', who: 'ali@free.com', due: '2026-12-20', notes: 'A3, with the door sizes' } }, 'WFC gives it to them with a date and a description');
+  assert.deepStrictEqual([tsk(ali, 'task-0001').whoBy, tsk(ali, 'task-0001').got], ['pm@wfc.com', false], 'new for them');
+  assert.notStrictEqual(heard(ali), aliHeard, 'their Flow hears about it'); assert.strictEqual(heard(bea), beaHeard, 'nobody else does');
+  const pmHeard = heard(pm); T(ali, 'got', { taskId: 'task-0001' }, 'they have seen it'); assert.strictEqual(heard(pm), pmHeard, 'which disturbs nobody');
+  T(ali, 'item', { taskId: 'task-0001', item: { id: 'item-0001', text: 'Measure the door' } }, 'a checklist item'); T(pm, 'item', { taskId: 'task-0001', item: { id: 'item-0002', text: 'Photo of the lift' } }, 'and another, from someone else');
+  assert.strictEqual(proj(pm).status, 'Planning');
+  r = T(ali, 'item', { taskId: 'task-0001', item: { id: 'item-0001', done: true } }, 'ticked'); assert.strictEqual(r.projects[0].status, 'In progress', 'ticking the checklist moves the project to In progress');
+  T(ali, 'item', { taskId: 'task-0001', item: { id: 'item-0002', drop: 1 } }, 'taken off'); did(ali, 'projectMove', { id: ID, status: 'On hold' }, 'a freelancer moves it on the board');
+  r = T(tech, 'set', { task: { id: 'task-0001', status: 'Done' } }, 'finishing a task'); assert.strictEqual(r.projects.find((p) => p.id === ID).status, 'In progress', 'starts it again'); assert.ok(tsk(pm, 'task-0001').doneAt > 0);
+  T(tech, 'set', { task: { id: 'task-0001', status: 'To do' } }, 'and reopening it');
+  assert.strictEqual(pj(ali, 'projectTask', { id: ID, op: 'set', task: { id: 'task-0001', who: 'tech@wfc.com' } }).code, 403, 'a freelancer does not hand work to others');
+  T(ali, 'add', { task: { id: 'task-0002', title: 'Book the lift', who: 'ali@free.com' } }, 'but takes one themselves'); T(tech, 'set', { task: { id: 'task-0002', who: 'tech@wfc.com' } }, 'WFC does hand over');
+  assert.strictEqual(pj(ali, 'projectTask', { id: ID, op: 'set', task: { id: 'task-0002', who: '' } }).code, 403, 'and a freelancer does not take it away again');
+  for (const [task, re] of [[{ title: ' ' }, /what needs doing/], [{ title: 'X', who: 'ghost@wfc.com' }, /no account/], [{ title: 'X', due: '20 Dec' }, /due date/]]) assert.match(pj(pm, 'projectTask', { id: ID, op: 'add', task: Object.assign({ id: 'task-0003' }, task) }).error, re);
+  pj(pm, 'projectTask', { id: 'proj-0002', op: 'add', task: { id: 'task-0009', title: 'Quote the pilot', who: 'bea@free.com' } });
+  assert.deepStrictEqual(pj(bea, 'projects').projects.map((p) => p.id), ['proj-0002'], 'a task for someone not yet on the project puts them on it, so they can see it');
+
+  // comments and issues
+  T(ali, 'say', { taskId: 'task-0001', say: { id: 'talk-0001', text: 'The door is 80 cm, the robot needs 90.', issue: true } }, 'an issue');
+  const alert = (token, me) => Projects.alerts(tsk(token, 'task-0001'), me);
+  assert.deepStrictEqual(alert(pm, 'pm@wfc.com'), { n: 1, fresh: 1, issues: 1 }); assert.strictEqual(alert(ali, 'ali@free.com').fresh, 0, 'not new for the writer');
+  T(pm, 'seen', { taskId: 'task-0001' }, 'read'); assert.strictEqual(alert(pm, 'pm@wfc.com').fresh, 0, 'on every device'); await sleep(3);
+  T(pm, 'say', { taskId: 'task-0001', say: { id: 'talk-0002', text: 'Use the side door.' } }, 'a comment'); T(pm, 'solve', { taskId: 'task-0001', sayId: 'talk-0001', solved: true }, 'solved');
+  assert.deepStrictEqual(alert(ali, 'ali@free.com'), { n: 2, fresh: 1, issues: 0 });
+  pj(pm, 'projectTask', { id: ID, op: 'say', taskId: 'task-0001', say: { id: 'talk-0002', text: 'Use the side door.' } }); assert.strictEqual(tsk(pm, 'task-0001').talk.length, 2, 'sent twice (a lost connection) is there once');
+  assert.match(pj(pm, 'projectTask', { id: ID, op: 'say', taskId: 'task-0001', say: { id: 'talk-0003', text: ' ' } }).error, /comment first/);
+
+  // remarks
+  const rem = { id: ID, note: { id: 'note-0001', text: 'Client wants the demo in January.' } }; did(ali, 'projectNote', rem, 'a remark'); pj(ali, 'projectNote', rem);
+  assert.deepStrictEqual(proj(pm).notes.map((n) => [n.by, n.text]), [['ali@free.com', 'Client wants the demo in January.']]);
+  assert.strictEqual(pj(pm, 'projectNote', { id: ID, drop: 'note-0001' }).code, 403, 'only the writer takes it back'); did(ali, 'projectNote', { id: ID, drop: 'note-0001' }, 'taken back');
+  assert.match(pj(ali, 'projectNote', { id: ID, note: { id: 'note-0002', text: '' } }).error, /remark first/);
+
+  // the details, and what the log says
+  did(pm, 'projectSave', { project: { id: ID, name: 'AMR for Fujimoto Sdn Bhd', client: 'Fujimoto' } }, 'a new name'); assert.strictEqual(proj(pm).tasks.length, 2, 'the tasks are kept');
+  pj(pm, 'projectSave', { project: { id: ID, name: 'AMR for Fujimoto', tasks: [], notes: [{ text: 'forged' }], log: [], createdBy: 'ali@free.com' } });
+  assert.deepStrictEqual([proj(pm).tasks.length, proj(pm).notes.length, proj(pm).createdBy], [2, 0, 'pm@wfc.com'], 'a save changes nothing but the details');
+  const log = pj(tech, 'projectLog', { id: ID }).log; assert.ok(['created', 'task', 'status', 'edit'].every((k) => log.some((e) => e.k === k)));
+  assert.ok(log.some((e) => e.what === 'ticked' && e.title === 'Measure the door') && log.some((e) => e.what === 'issue') && !log.some((e) => e.k === 'note'));
+  assert.strictEqual(pj(ali, 'projectTask', { id: ID, op: 'remove', taskId: 'task-0001' }).ok, true, 'a freelancer removes a task they made');
+  pj(pm, 'projectTask', { id: ID, op: 'add', task: { id: 'task-0010', title: 'From WFC' } }); assert.strictEqual(pj(ali, 'projectTask', { id: ID, op: 'remove', taskId: 'task-0010' }).code, 403, 'not one of someone else');
+  did(pm, 'projectSave', { project: { id: ID, people: ['tech@wfc.com'] } }, 'off the project'); assert.deepStrictEqual(pj(ali, 'projects').projects, [], 'and it is gone for them');
+  // an older page (no "make", every detail, done/undone) keeps working
+  r = pj(pm, 'projectSave', { project: { id: 'proj-0005', name: 'From an older page', client: '', status: 'On hold', meeting: null, remarks: '', people: [] } }); assert.strictEqual(r.projects.find((p) => p.id === 'proj-0005').status, 'On hold');
+  assert.strictEqual(pj(pm, 'projectTask', { id: ID, op: 'done', taskId: 'task-0010' }).projects.find((p) => p.id === ID).tasks.find((t) => t.id === 'task-0010').done, true);
+  pj(pm, 'projectDelete', { id: 'proj-0005' }); assert.strictEqual(pj(pm, 'projectDelete', { id: 'proj-0005' }).code, 404); assert.strictEqual(pj('nope', 'projects').code, 401, 'no session, no projects');
+  // the admin changes their mind about someone: Flow hears it at its next start, nobody is signed out
+  admin({ action: 'adminSetAccount', email: 'bea@free.com', free: false }); assert.strictEqual(serve({ action: 'me', token: bea }).user.free, false); admin({ action: 'adminSetAccount', email: 'bea@free.com', free: true });
 
   // ---- appointments (docs/inbox-appointments.gs): the maker invites colleagues, they answer, the quick check tells them ----
   adminMake('ann@wfc.com', 'Ann'); const ann = signIn('ann@wfc.com');
@@ -305,7 +349,10 @@ const quote = (no, total) => ({ status: 'draft', quo_no: no, date: '2026-12-09',
   assert.strictEqual(inv(ann), stamp0.ann, 'someone not invited is not disturbed');
   assert.deepStrictEqual(ap(ann, 'appts').appts, [], 'and does not see it');
   assert.strictEqual(ap(tech, 'appts').appts[0].remarks, 'Bring the floor plan.', 'the invitee sees it, remarks included');
-  assert.match(ap(pm, 'apptSave', { appt: { id: 'appt-0002', title: 'X', when: at, invitees: [] } }).error, /at least one/);
+  r = ap(pm, 'apptSave', { appt: { id: 'appt-0009', title: 'Just me', when: at, invitees: [] } });
+  assert.deepStrictEqual(r.appts.find((a) => a.id === 'appt-0009').invitees, [], 'inviting is optional: an appointment for myself');
+  assert.ok(!ap(tech, 'appts').appts.some((a) => a.id === 'appt-0009'), 'which nobody else sees');
+  ap(pm, 'apptCancel', { id: 'appt-0009' });
   assert.match(ap(pm, 'apptSave', { appt: { id: 'appt-0002', title: ' ', when: at, invitees: ['tech@wfc.com'] } }).error, /title/);
   assert.match(ap(pm, 'apptSave', { appt: { id: 'appt-0002', title: 'X', when: 'soon', invitees: ['tech@wfc.com'] } }).error, /date and time/);
   // answering
@@ -336,6 +383,60 @@ const quote = (no, total) => ({ status: 'draft', quo_no: no, date: '2026-12-09',
   r = ap(pm, 'apptSave', { appt: { id: 'appt-0003', title: 'Next week', when: at, invitees: ['tech@wfc.com'] } });
   assert.ok(!r.appts.some((a) => a.id === 'appt-old1') && r.appts.some((a) => a.id === 'appt-0003'), 'more than 30 days past is dropped');
   assert.strictEqual(ap('nope', 'appts').code, 401, 'no session, no appointments');
+
+  // one made from a project shows there, for everyone on it; a freelancer answers but does not make or cancel
+  const Appts = require('../js/appts.js'); pj(pm, 'projectSave', { project: { id: ID, people: ['tech@wfc.com', 'ali@free.com'] } });
+  const short = (list) => list.map((a) => [a.id, a.title, a.when, a.place, a.remarks, a.by, a.project || '', !!a.cancelled, a.invitees.map((x) => [x.email, x.reply])]);
+  const agree = (token, op, why) => { const was = ap(token, 'appts'), d = ap(token, op.action, op); assert.ok(d.ok, why + ': ' + d.error); assert.deepStrictEqual(short(Appts.apply(was, op).appts), short(d.appts), why); return d; };
+  const meet = { id: 'appt-0100', title: 'Fujimoto: AMR', when: at, place: '', remarks: '', invitees: ['ali@free.com'], project: ID };
+  agree(pm, { action: 'apptSave', appt: meet }, 'from a project');
+  assert.deepStrictEqual(proj(tech).meetings, { 'appt-0100': { when: at, title: 'Fujimoto: AMR' } }, 'the next meeting, also for someone not invited'); assert.ok(!ap(tech, 'appts').appts.some((a) => a.id === 'appt-0100'));
+  agree(ali, { action: 'apptReply', id: 'appt-0100', reply: 'yes' }, 'the freelancer is going');
+  assert.strictEqual(ap(ali, 'apptSave', { appt: { id: 'appt-0101', title: 'Mine', when: at, invitees: [] } }).code, 403); assert.strictEqual(ap(ali, 'apptCancel', { id: 'appt-0100' }).code, 403);
+  assert.ok(!emails(ap(ali, 'appts')).includes('bea@free.com'), 'and does not see other freelancers');
+  agree(pm, { action: 'apptSave', appt: Object.assign({}, meet, { when: at + 36e5, project: '' }) }, 'moved: asked again'); assert.strictEqual(proj(pm).meetings['appt-0100'].when, at + 36e5, 'and moved in the project');
+  agree(pm, { action: 'apptCancel', id: 'appt-0100' }, 'cancelled'); assert.deepStrictEqual(proj(pm).meetings, {}, 'and gone from the project');
+
+  // ---- the to-do list (docs/inbox-todos.gs): my own tasks; inviting someone puts the same task on their list ----
+  const Todos = require('../js/todos.js');
+  const ping = (token) => serve({ action: 'syncPing', token }).todo, pinged = { tech: ping(tech), ann: ping(ann) };
+  const save = (token, id, todo, extra) => ap(token, 'todoSave', Object.assign({ todo: Object.assign({ id }, todo) }, extra));
+  r = save(pm, 'todo-0001', { title: ' Order the cable ' }, { make: 1 });
+  assert.deepStrictEqual(r.todos.map((t) => [t.title, t.status, t.by, t.who]), [['Order the cable', 'To do', 'pm@wfc.com', []]]);
+  assert.deepStrictEqual(ap(tech, 'todos').todos, [], 'a task is private until someone is invited');
+  assert.strictEqual(ping(tech), pinged.tech, 'and nobody is disturbed');
+  assert.strictEqual(save(tech, 'todo-0001', { title: 'Mine now' }).code, 404, 'someone not on it cannot change it');
+  assert.strictEqual(save(tech, 'todo-0001', { title: 'Mine now' }, { make: 1 }).code, 404, 'nor take it over by making it again');
+  assert.match(save(pm, 'todo-0002', { title: '  ' }, { make: 1 }).error, /what needs doing/);
+  assert.strictEqual(save(pm, 'todo-0404', { status: 'Done' }).code, 404, 'a task that is gone is not made again by ticking it');
+  // the page shows a change before the inbox answers: both must come to the same task
+  const same = (list) => list.map((t) => ({ id: t.id, title: t.title, notes: t.notes, due: t.due, status: t.status, by: t.by, who: t.who.map((p) => [p.email, p.by]), done: !!t.doneAt, updatedBy: t.updatedBy }));
+  let here = r.todos; const both = (token, me, op, why) => { const d = ap(token, op.action, op); assert.ok(d.ok, why + ': ' + d.error); here = Todos.apply(here, op, me); assert.deepStrictEqual(same(here), same(d.todos), why); here = d.todos; return d; };
+  r = both(pm, 'pm@wfc.com', { action: 'todoSave', todo: { id: 'todo-0001', due: '2026-12-20', notes: 'Cat 6' }, add: ['tech@wfc.com', 'pm@wfc.com', 'tech@wfc.com'] }, 'a date, notes and an invitation');
+  assert.deepStrictEqual(r.todos[0].who.map((p) => [p.email, p.by]), [['tech@wfc.com', 'pm@wfc.com']], 'once each, never the maker');
+  assert.deepStrictEqual(save(pm, 'todo-0001', {}, { add: ['ghost@wfc.com'] }).todos[0].who.length, 1, 'only real accounts');
+  assert.notStrictEqual(ping(tech), pinged.tech, 'the invited person\'s quick check has a new stamp');
+  assert.strictEqual(ping(ann), pinged.ann, 'nobody else\'s has');
+  assert.deepStrictEqual(ap(tech, 'todos').todos.map((t) => [t.title, t.due, t.notes]), [['Order the cable', '2026-12-20', 'Cat 6']], 'and it is on their list');
+  const pmPing = ping(pm); here = ap(tech, 'todos').todos;
+  r = both(tech, 'tech@wfc.com', { action: 'todoSave', todo: { id: 'todo-0001', status: 'Done' } }, 'an invited person finishes it');
+  assert.ok(r.todos[0].doneAt > 0); assert.notStrictEqual(ping(pm), pmPing, 'the maker hears about it');
+  both(tech, 'tech@wfc.com', { action: 'todoSave', todo: { id: 'todo-0001', status: 'Doing' } }, 'and reopens it');
+  both(tech, 'tech@wfc.com', { action: 'todoSave', todo: { id: 'todo-0001' }, add: ['ann@wfc.com'] }, 'and invites someone else');
+  assert.strictEqual(save(tech, 'todo-0001', {}, { drop: ['ann@wfc.com'] }).code, 403, 'but does not take others off');
+  assert.strictEqual(ap(tech, 'todoDelete', { id: 'todo-0001' }).code, 403, 'or delete it');
+  r = both(tech, 'tech@wfc.com', { action: 'todoSave', todo: { id: 'todo-0001' }, drop: ['tech@wfc.com'] }, 'they take themselves off');
+  assert.deepStrictEqual(r.todos, []);
+  assert.deepStrictEqual(ap(pm, 'todos').todos[0].who.map((p) => p.email), ['ann@wfc.com']);
+  assert.match(save(pm, 'todo-0001', { due: '20 Dec' }).error, /due date/); assert.match(save(pm, 'todo-0001', { status: 'Later' }).error, /list/);
+  assert.deepStrictEqual([ap(pm, 'todos').todos[0].due, ap(pm, 'todos').todos[0].status], ['2026-12-20', 'Doing'], 'a refused save changes nothing');
+  here = ap(pm, 'todos').todos; both(pm, 'pm@wfc.com', { action: 'todoDelete', id: 'todo-0001' }, 'the maker deletes it');
+  assert.deepStrictEqual(ap(ann, 'todos').todos, [], 'for everyone');
+  assert.strictEqual(ap('nope', 'todos').code, 401, 'no session, no list');
+  save(pm, 'todo-0010', { title: 'Sign the form' }, { make: 1, add: ['ali@free.com'] }); assert.strictEqual(Todos.unseen(ap(ali, 'todos').todos, 'ali@free.com').length, 1);
+  ap(ali, 'todoSeen', { ids: ['todo-0010', 'ghost'] }); assert.strictEqual(Todos.unseen(ap(ali, 'todos').todos, 'ali@free.com').length, 0, 'looked at on one device, seen on all');
+  r = save(ali, 'todo-0011', { title: 'Mine' }, { make: 1, add: ['bea@free.com', 'tech@wfc.com'] });
+  assert.deepStrictEqual(r.todos.find((t) => t.id === 'todo-0011').who.map((p) => p.email), ['tech@wfc.com'], 'a freelancer invites WFC, not a freelancer they share nothing with');
   assert.ok(root.files.some((f) => f.name === 'appointments.json') && root.files.some((f) => f.name === 'projects.json'), 'both kept as files in Flow data');
 
   console.log('sync.test.js: all checks passed');

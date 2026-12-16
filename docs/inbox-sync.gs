@@ -20,7 +20,7 @@ function flowRoot_(props) {
   if (!root) { root = DriveApp.createFolder('Flow data'); props.setProperty('FLOW_FOLDER_ID', root.getId()); }
   return root;
 }
-/* one shared file in Flow data (projects.json, appointments.json), made empty the first time */
+/* one shared file in Flow data (projects.json, appointments.json, todos.json), made empty the first time */
 function flowFile_(props, name) {
   var root = flowRoot_(props), it = root.getFilesByName(name);
   return it.hasNext() ? it.next() : root.createFile(name, '{"items":{}}', 'application/json');
@@ -119,7 +119,7 @@ function accFastEmail_(cache, token) {
 }
 function syncPing_(b) {
   var cache = CacheService.getScriptCache(), email = accFastEmail_(cache, b.token), v = cache.get('flowver:' + email);
-  return { ok: true, ver: v == null ? '' : v, inv: cache.get('flowinv:' + email) || '' };          // inv: the last change to this person's appointments (docs/inbox-appointments.gs)
+  return { ok: true, ver: v == null ? '' : v, inv: cache.get('flowinv:' + email) || '', todo: cache.get('flowtodo:' + email) || '', proj: cache.get('flowproj:' + email) || '' };          // the last change to this person's appointments, to-do list and projects
 }
 
 function flowPhotoArgs_(b) {

@@ -22,30 +22,27 @@ assert.strictEqual(P.summary([{ status: 'Done', meeting: now + H }], now).ongoin
 
 assert.deepStrictEqual(P.order(list, now).map((p) => p.id), ['d', 'c', 'b', 'e', 'f', 'a'], 'meetings coming up first (soonest first), then last changed, Done last');
 
-assert.strictEqual(P.meetingText({ status: 'Planning' }, now), 'No meeting set');
-assert.match(P.meetingText(list[1], now), /^Next meeting Wed 16 Dec, 10:00 AM$/);
-assert.match(P.meetingText(list[4], now), /^Last meeting /);
-assert.match(P.meetingText(list[0], now), /^Last meeting /, 'a Done project has no next meeting');
+// ---- meetings: the ones made as appointments and a date typed in before that, together ----
+const mp = { status: 'In progress', meeting: now + 5 * H, meetings: { 'ap-1': { when: now + 2 * H, title: 'Demo' }, 'ap-0': { when: now - 2 * H, title: 'Gone by' } } };
+assert.deepStrictEqual(P.meetings(mp, now).map((m) => [m.id, m.title]), [['ap-1', 'Demo'], ['', '']], 'soonest first, only what is still to come');
+assert.deepStrictEqual(P.meetings(Object.assign({}, mp, { status: 'Done' }), now), [], 'a Done project has no next meeting');
 
-// ---- Table: sort by a column, again to turn it round; empty values always last ----
-const rows = [{ name: 'b', client: 'Zeta', status: 'Done', meeting: 5, updated: 1 }, { name: 'A', client: '', status: 'Planning', updated: 3, tasks: [{ done: false }, { done: true }] }, { name: 'c', client: 'alpha', status: 'On hold', meeting: 2, updated: 2 }];
-const by = (k, d) => P.sortRows(rows, k, d).map((p) => p.name).join('');
-assert.strictEqual(by('name', 1), 'Abc', 'names ignore capitals');
-assert.strictEqual(by('name', -1), 'cbA');
-assert.strictEqual(by('client', 1), 'cbA', 'no client goes last');
-assert.strictEqual(by('client', -1), 'bcA', 'last both ways');
-assert.strictEqual(by('meeting', 1), 'cbA'); assert.strictEqual(by('meeting', -1), 'bcA');
-assert.strictEqual(by('status', 1), 'Acb', 'status in its own order, not A-Z');
-assert.strictEqual(by('tasks', -1), 'Abc');
-assert.strictEqual(by('updated', -1), 'Acb');
+// ---- the comments of a task: what is new for me, and open issues ----
+const talked = { seen: { me: 10 }, talk: [{ id: 'a', by: 'pat', t: 5 }, { id: 'b', by: 'me', t: 20 }, { id: 'c', by: 'pat', t: 30, issue: true, solved: false }, { id: 'd', by: 'pat', t: 9, issue: true, solved: true }] };
+assert.deepStrictEqual(P.alerts(talked, 'me'), { n: 4, fresh: 1, issues: 1 }, 'mine and the ones I have read are not new');
+assert.deepStrictEqual(P.alerts(talked, 'new person').fresh, 4);
 
-// ---- My tasks: open ones given to me, soonest due first, no due date last ----
-const projs = [
-  { id: 'p1', name: 'Beta', tasks: [{ id: 't1', title: 'later', who: 'me', due: '2026-12-30' }, { id: 't2', title: 'done', who: 'me', due: '2026-12-01', done: true }, { id: 't3', title: 'theirs', who: 'you', due: '2026-12-01' }] },
-  { id: 'p2', name: 'Alpha', tasks: [{ id: 't4', title: 'whenever', who: 'me', due: '' }, { id: 't5', title: 'soon', who: 'me', due: '2026-12-15' }] },
-  { id: 'p3', name: 'No tasks' },
-];
-assert.deepStrictEqual(P.myTasks(projs, 'me').map((x) => x.task.title + '@' + x.project.id), ['soon@p2', 'later@p1', 'whenever@p2']);
+// ---- notices: what others did on my projects ----
+const mk = (o) => Object.assign({ id: 'p1', name: 'AMR', people: ['me', 'pat'], createdBy: 'pat', updatedBy: 'pat', tasks: [] }, o), nm2 = (e) => ({ pat: 'Pat' }[e] || e);
+const said = (a, b) => P.news({ projects: a }, { me: 'me', projects: b }, nm2).map((n) => n.text);
+const task1 = (o) => Object.assign({ id: 't1', title: 'Order cable', who: '', whoBy: '', got: true, status: 'To do', talk: [], seen: {}, list: [] }, o);
+assert.deepStrictEqual(said([], [mk()]), ['Pat added you to a project: AMR']);
+assert.deepStrictEqual(said([mk()], [mk()]), []);
+assert.deepStrictEqual(said([mk()], [mk({ tasks: [task1({ who: 'me', whoBy: 'pat', got: false })] })]), ['Pat gave you a task: Order cable']);
+assert.deepStrictEqual(said([mk({ tasks: [task1()] })], [mk({ tasks: [task1({ talk: [{ id: 'c1', by: 'pat', t: 9, text: 'hm', issue: true }] })] })]), ['Pat raised an issue on Order cable']);
+assert.deepStrictEqual(said([mk({ tasks: [task1()] })], [mk({ tasks: [task1({ status: 'Done' })] })]), ['Task finished: Order cable']);
+assert.deepStrictEqual(said([mk({ people: ['pat'], tasks: [task1()] })], [mk({ people: ['pat'], tasks: [task1({ status: 'Done' })] })]), [], 'a project I am not part of says nothing');
+assert.deepStrictEqual(said([mk({ tasks: [task1()] })], [mk({ updatedBy: 'me', tasks: [task1({ status: 'Done' })] })]), [], 'nor does my own change from another device');
 
 // ---- due dates in words ----
 const today = Date.parse('2026-12-14T15:00:00');
@@ -55,7 +52,7 @@ assert.deepStrictEqual(P.dueText('2026-12-15', today), { text: 'Due tomorrow', l
 assert.deepStrictEqual(P.dueText('2026-12-24', today), { text: 'Due 24 Dec', late: false });
 assert.deepStrictEqual(P.dueText('', today), { text: '', late: false });
 
-// ---- the timeline in words ----
+// ---- the activity log in words ----
 const names = { 'pat@wfc.com': 'Pat', 'tom@wfc.com': 'Tom', 'amy@wfc.com': 'Amy' }, nm = (e) => names[e] || e;
 assert.strictEqual(P.logText({ k: 'created' }), 'created the project');
 assert.strictEqual(P.logText({ k: 'status', from: 'Planning', to: 'In progress' }), 'moved it from Planning to In progress');
@@ -68,7 +65,7 @@ assert.strictEqual(P.logText({ k: 'people', added: [], removed: ['tom@wfc.com'] 
 assert.strictEqual(P.logText({ k: 'edit', fields: ['name', 'remarks'] }), 'changed the name and remarks');
 assert.strictEqual(P.logText({ k: 'task', what: 'added', title: 'Send plan', who: 'tom@wfc.com' }, nm), 'added a task: Send plan (for Tom)');
 assert.strictEqual(P.logText({ k: 'task', what: 'done', title: 'Send plan' }), 'finished a task: Send plan');
-assert.strictEqual(P.logText({ k: 'note', text: 'Called them.' }), 'Called them.');
+assert.strictEqual(P.logText({ k: 'task', what: 'ticked', title: 'Measure the door' }), 'ticked: Measure the door');
 assert.strictEqual(P.logText({ k: 'something new' }), 'made a change', 'an entry from a newer inbox still reads');
 
 console.log('projects tests passed');

@@ -58,4 +58,4 @@ html[data-theme="dark"] .theme-btn .t-moon { display: none; }
 
 /* guidance text */
 html[data-theme="dark"] { --tip-bg: #e8ecf8; --tip-fg: #0d1324; --ad-bg: #151c32; }
-html[data-theme="dark"] .pj-table thead th, html[data-theme="dark"] .pj-views { background: var(--surface-2); }
+html[data-theme="dark"] .pj-views { background: var(--surface-2); }

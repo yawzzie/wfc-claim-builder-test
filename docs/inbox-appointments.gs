@@ -1,11 +1,12 @@
-/* WFC Claims inbox: appointments in Flow (Project management > Appointments). Someone makes an appointment with a time, a place and remarks, and picks
-   the colleagues to invite; each of them answers Going or Can't go. Needs docs/inbox-accounts.gs, docs/inbox-sync.gs and docs/inbox-projects.gs.
+/* WFC Claims inbox: appointments in Flow (Project management > Appointments). Someone makes an appointment with a time, a place and remarks, and may pick
+   colleagues to invite; each of them answers Going or Can't go. Needs docs/inbox-accounts.gs, docs/inbox-sync.gs and docs/inbox-projects.gs.
 
    In route_, add to "known":   appts: appts_, apptSave: appts_, apptReply: appts_, apptCancel: appts_
    and to OPEN_ACTIONS:         appts: 1, apptSave: 1, apptReply: 1, apptCancel: 1          (they check the session token themselves)
 
    Where things are kept: one file, Flow data / appointments.json = { items: { <id>: appointment } }.
    appointment = { id, title, when, place, remarks, by (who made it), invitees: [{ email, reply: 'pending' | 'yes' | 'no', at }], created, updated, cancelled }
+   project (the id) when it was made from a project: it then shows there as the next meeting (projMeeting_ in docs/inbox-projects.gs). A freelancer answers, but does not make or cancel one.
    Only the person who made it and the people invited see it; only the maker changes or cancels it; a new time or place asks everyone again.
    Appointments more than 30 days past are dropped on the next change.
 
@@ -14,9 +15,9 @@
 
 var APPT_KEEP_DAYS = 30;
 
-function apptNotify_(emails) {
+function apptNotify_(emails, key) {
   var cache = CacheService.getScriptCache(), v = Utilities.getUuid();          // never the same twice (two changes can land in the same millisecond)
-  emails.forEach(function (e) { cache.put('flowinv:' + e, v, 21600); });
+  emails.forEach(function (e) { cache.put((key || 'flowinv:') + e, v, 21600); });
 }
 /* what the page sent -> a clean appointment; invitees must be existing accounts, never the maker */
 function apptClean_(a, known, me) {
@@ -27,8 +28,7 @@ function apptClean_(a, known, me) {
   if (!(when > 0)) throw fail_('Pick the date and time.');
   var invitees = [];
   (Array.isArray(a.invitees) ? a.invitees : []).forEach(function (e) { e = accEmail_(e); if (known[e] && e !== me && invitees.indexOf(e) < 0) invitees.push(e); });
-  if (!invitees.length) throw fail_('Invite at least one person.');
-  return { id: projId_(a.id, 'appointment'), title: title, when: when, place: projText_(a.place, 120), remarks: projText_(a.remarks, 2000), invitees: invitees.slice(0, 100) };
+  return { id: projId_(a.id, 'appointment'), title: title, when: when, place: projText_(a.place, 120), remarks: projText_(a.remarks, 2000), invitees: invitees.slice(0, 100), project: a.project ? projId_(a.project, 'project') : '' };
 }
 
 /* b: { action: 'appts' }                                          my appointments (made by me, or I am invited)
@@ -38,6 +38,7 @@ function apptClean_(a, known, me) {
    -> { ok, me, appts: [...], people: [{ email, name }] of the active accounts } */
 function appts_(b) {
   var props = PropertiesService.getScriptProperties(), s = accCheck_(props, b.token), me = s.email;
+  if (s.a.kind === 'freelance' && (b.action === 'apptSave' || b.action === 'apptCancel')) throw fail_('Only WFC can make or cancel an appointment.', 403);
   return flowLocked_(function () {
     var file = flowFile_(props, 'appointments.json'), data = projRead_(file), accounts = accList_(props).filter(function (a) { return a.status === 'active'; });
     var known = {}; accounts.forEach(function (a) { known[a.email] = 1; });
@@ -53,6 +54,7 @@ function appts_(b) {
       var moved = !was || was.when !== a.when || was.place !== a.place;
       a.invitees = a.invitees.map(function (e) { var r = was && invited(was, e); return r && !moved ? r : { email: e, reply: 'pending', at: 0 }; });      // a new time or place asks everyone again
       a.by = me; a.created = was ? was.created : Date.now(); a.updated = Date.now(); a.cancelled = 0;
+      if (was) a.project = was.project || '';
       data.items[a.id] = a;
       tell = emails(a).concat(was ? emails(was) : []);                 // the ones taken off see it go
     } else if (b.action === 'apptReply') {
@@ -72,9 +74,11 @@ function appts_(b) {
       var old = Date.now() - APPT_KEEP_DAYS * 864e5;
       Object.keys(data.items).forEach(function (k) { if (data.items[k].when < old) delete data.items[k]; });
       file.setContent(JSON.stringify(data));
+      if (a.project && b.action !== 'apptReply') projMeeting_(props, a, s, accounts);
       apptNotify_(tell.concat([me]));                                   // the maker's other devices too
     }
     var list = Object.keys(data.items).map(function (k) { return data.items[k]; }).filter(sees);
-    return { ok: true, me: me, appts: list, people: accounts.map(function (x) { return { email: x.email, name: x.name }; }) };
+    var shared = []; list.forEach(function (x) { shared = shared.concat(emails(x)); });
+    return { ok: true, me: me, free: s.a.kind === 'freelance', appts: list, people: flowPeople_(accounts, s, shared) };
   });
 }

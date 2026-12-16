@@ -20,6 +20,8 @@
     quote: '<path d="M7 3h8l4 4v14H7z"/><path d="M15 3v4h4M10 12h6M10 16h6"/>',
     appt: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M9 15l2 2 4-4"/>',
     proj: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 9v6M12 9v3M16 9v8"/>',
+    todo: '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 12.2l2.5 2.5 4.5-5"/>',
+    talk: '<path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/>',
     chevron: '<path d="M9 6l6 6-6 6"/>',
     back: '<path d="M15 6l-6 6 6 6"/>',
     out: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/>',
@@ -36,10 +38,13 @@
       { id: 'claim', name: 'Claims', view: 'claim', icon: 'claim', desc: 'Your monthly expenses and toll, ready to send.' },
     ] },
     { id: 'pm', name: 'Project management', icon: 'proj', fns: [
-      { id: 'projects', name: 'Projects', view: 'projects', icon: 'proj', desc: 'Every project: status, next meeting and remarks.' },
-      { id: 'appointments', name: 'Appointments', view: 'appts', icon: 'appt', desc: 'Invite colleagues to a meeting. They get a notice and answer Going or Can\'t go.' },
+      { id: 'todo', name: 'To-do list', tab: 'To-do', view: 'todo', icon: 'todo', desc: 'Your tasks. Invite a colleague and it shows on their list too.' },
+      { id: 'projects', name: 'Projects', view: 'projects', icon: 'proj', desc: 'Every project: tasks, remarks and the next meeting.' },
+      { id: 'appointments', name: 'Appointments', tab: 'Meetings', view: 'appts', icon: 'appt', desc: 'Your appointments. Invite colleagues and they answer Going or Can\'t go.' },
     ] },
   ];
+  /* a freelancer sees only Project management: To-do list, Projects and Appointments (the inbox refuses the rest of it too) */
+  const catsFor = (user) => (user && user.free ? CATEGORIES.filter((c) => c.id === 'pm') : CATEGORIES);
   const FN = {};
   CATEGORIES.forEach((c) => c.fns.forEach((f) => { FN[`${c.id}/${f.id}`] = Object.assign({ cat: c }, f); }));
 
@@ -49,6 +54,7 @@
   function parseRoute(hash) {
     const key = String(hash || '').replace(/^#\/?/, '').replace(/\/+$/, '');
     if (HUB_VIEWS.indexOf(key) >= 0) return { key, view: key };
+    if (key === 'me/profile') return { key: 'me', view: 'profile' };          // Edit profile: everyone has it, also someone without Clients
     const f = FN[key];
     return f ? { key, view: f.view, fn: f, cat: f.cat } : null;
   }
@@ -69,9 +75,19 @@
       items.push({ icon: 'claim', text: `${x.due.label} claim`, sub: n <= 0 ? ['Last day today'] : [`Due ${x.due.due}`, `${n} day${n === 1 ? '' : 's'} left`], go: 'hr/claim', tone: n <= 2 ? 'warn' : '' });
     }
     (x.meetings || []).slice(0, 3).forEach((m) => items.push({ icon: 'leave', text: `Meet ${m.name || 'a contact'}`, sub: [m.label], go: 'sales/cards' }));
-    return items.concat(x.appts || []);          // invitations waiting and today's appointments (js/appts.js)
+    return items.concat(x.appts || []);          // invitations and today's appointments (js/appts.js), tasks that are new, late or due (js/projects.js, js/todos.js)
   }
-  const pure = { CATEGORIES, parseRoute, hashFor, greeting, firstName, todayItems };
+  /* Coming up on Home: appointments and project meetings after today, soonest first, the day and time in front -> rows */
+  function comingUp(list, now, max) {
+    const t = now == null ? Date.now() : now, day = (ms) => new Date(ms).setHours(0, 0, 0, 0), today = day(t);
+    const label = (ms) => {
+      const d = Math.round((day(ms) - today) / 864e5);
+      return `${d === 1 ? 'Tomorrow' : new Date(ms).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })} ${new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
+    };
+    return list.filter((x) => day(x.when) > today).sort((a, b) => a.when - b.when).slice(0, max || 5)
+      .map((x) => Object.assign({}, x, { sub: [label(x.when)].concat((x.sub || []).filter(Boolean)) }));
+  }
+  const pure = { CATEGORIES, catsFor, parseRoute, hashFor, greeting, firstName, todayItems, comingUp };
 
   if (typeof document === 'undefined') return pure;
 
@@ -91,12 +107,14 @@
   const ic = (name) => { const s = doc.createElementNS(NS, 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = SVG[name]; return s; };
   let show = null, current = '';
   const locked = () => doc.body.classList.contains('locked');
+  const me = () => root.Auth && root.Auth.get(), cats = () => catsFor(me());
 
   function go(key) {
-    if (root.location.hash === hashFor(key)) apply(parseRoute(hashFor(key))); else root.location.hash = hashFor(key);
+    if (root.location.hash === hashFor(key)) { root.dispatchEvent(new Event('flow-again')); apply(parseRoute(hashFor(key))); } else root.location.hash = hashFor(key);
   }
 
   function apply(route) {
+    if (route.fn && !cats().includes(route.cat)) { root.history.replaceState(null, '', hashFor('home')); route = parseRoute('#/home'); }          // a link to something this person does not have
     current = route.key;
     show(route.view);
     doc.querySelectorAll('#hubNav [data-key]').forEach((b) => {
@@ -111,35 +129,48 @@
     root.scrollTo(0, 0);
   }
 
-  const row = (item) => h('button', { class: 'hb-row' + (item.tone ? ' ' + item.tone : ''), type: 'button', onclick: () => go(item.go) }, ic(item.icon), h('span', { class: 'hb-rt' }, h('span', { class: 'hb-rmain' }, item.text), item.sub && item.sub.length ? h('small', {}, item.sub.flatMap((p, i) => [i ? ' · ' : null, h('span', { class: 'nb' }, p)])) : null), ic('chevron'));
+  const row = (item) => h('button', { class: 'hb-row' + (item.tone ? ' ' + item.tone : ''), type: 'button', onclick: item.run || (() => go(item.go)) }, ic(item.icon), h('span', { class: 'hb-rt' }, h('span', { class: 'hb-rmain' }, item.text), item.sub && item.sub.length ? h('small', {}, item.sub.flatMap((p, i) => [i ? ' · ' : null, h('span', { class: 'nb' }, p)])) : null), ic('chevron'));
 
   async function paintHome() {
-    const el = $('#viewHome'), now = new Date(), user = root.Auth && root.Auth.get();
+    const el = $('#viewHome'), now = new Date(), user = me(), free = !!(user && user.free);          // a freelancer has no claims, clients or leave
     const [stats, draft] = await Promise.all([
-      root.Cards && root.Cards.stats ? root.Cards.stats().catch(() => null) : null,
-      root.Draft ? root.Draft.load().catch(() => null) : null,
+      !free && root.Cards && root.Cards.stats ? root.Cards.stats().catch(() => null) : null,
+      !free && root.Draft ? root.Draft.load().catch(() => null) : null,
     ]);
     if (current !== 'home') return;          // the person already moved on
-    const due = root.Remind ? root.Remind.due(now) : null;
-    const items = todayItems({ due, claimed: !!(due && root.Remind.isClaimed(due.month)), draft, meetings: stats ? stats.upcoming : [], appts: root.Appts ? root.Appts.homeItems() : [] });
-    const tile = (key, icon, label) => h('button', { class: 'hb-tile', type: 'button', onclick: () => go(key) }, ic(icon), label);
+    const due = !free && root.Remind ? root.Remind.due(now) : null;
+    // Appointments, Projects and the To-do list hand over the last list this device has; each also fetches once, and Home is painted again when it arrives
+    const ap = root.Appts ? root.Appts.homeInfo() : null, pj = root.Projects ? root.Projects.homeInfo() : null, td = root.Todos ? root.Todos.homeInfo() : null;
+    const items = todayItems({ due, claimed: !!(due && root.Remind.isClaimed(due.month)), draft, meetings: stats ? stats.upcoming : [], appts: [].concat(ap ? ap.today : [], td ? td.today : [], pj ? pj.today : []) });
+    const coming = comingUp([].concat(ap ? ap.coming : [], pj ? pj.meetings : []), now.getTime());
+    const newAppt = () => { go('pm/appointments'); root.Appts.create(); };
+    const tile = (key, icon, label, fn) => h('button', { class: 'hb-tile', type: 'button', onclick: fn || (() => go(key)) }, ic(icon), label);
+    const metric = (label, n) => h('div', { class: 'hb-metric' }, h('span', {}, label), h('b', {}, n == null ? '–' : String(n)));
     el.replaceChildren(
       h('div', { class: 'hb-hello' }, h('h1', {}, greeting(now, firstName(user))), h('p', { class: 'hint' }, now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }))),
       h('section', { class: 'card hb-card', 'aria-labelledby': 'hbToday' }, h('h2', { id: 'hbToday' }, 'Today'),
         items.length ? h('div', { class: 'hb-list' }, items.map(row)) : h('p', { class: 'hint' }, 'You are all caught up.')),
-      h('section', { 'aria-label': 'Quick actions' }, h('div', { class: 'hb-tiles' }, tile('sales/cards', 'cards', 'Scan card'), tile('hr/claim', 'claim', 'New claim'), tile('hr/leave', 'leave', 'Apply leave'))),
-      stats ? h('section', { 'aria-label': 'Your numbers' }, h('div', { class: 'hb-metrics' },
-        h('div', { class: 'hb-metric' }, h('span', {}, 'Clients saved'), h('b', {}, String(stats.count))),
-        h('div', { class: 'hb-metric' }, h('span', {}, 'Meetings coming up'), h('b', {}, String(stats.upcoming.length))))) : null,
+      ap || pj ? h('section', { class: 'card hb-card', 'aria-labelledby': 'hbSoon' }, h('h2', { id: 'hbSoon' }, 'Coming up'),
+        coming.length ? h('div', { class: 'hb-list' }, coming.map(row))
+          : h('p', { class: 'hint' }, 'No appointments or project meetings after today. ', free ? null : h('button', { class: 'link', type: 'button', onclick: newAppt }, 'New appointment'))) : null,
+      h('section', { 'aria-label': 'Quick actions' }, free ? h('div', { class: 'hb-tiles hb-three' }, cats()[0].fns.map((f) => tile(`pm/${f.id}`, f.icon, f.name)))
+        : h('div', { class: 'hb-tiles' }, tile('sales/cards', 'cards', 'Scan card'), tile('hr/claim', 'claim', 'New claim'), tile('hr/leave', 'leave', 'Apply leave'), tile('pm/appointments', 'appt', 'New appointment', newAppt))),
+      h('section', { 'aria-label': 'Your numbers' }, h('div', { class: `hb-metrics ${free ? 'hb-three' : 'hb-four'}` },
+        free ? null : metric('Clients saved', stats ? stats.count : null),
+        metric('Meetings coming up', (stats ? stats.upcoming.length : 0) + (ap ? ap.count : 0) + (pj ? pj.meetings.length : 0)),
+        metric('Ongoing projects', pj ? pj.ongoing : null),
+        metric('Your open tasks', td ? td.open : null))),
     );
   }
+
+  const refreshHome = () => { if (current === 'home') paintHome(); };          // new numbers came in: paint again without moving the page
 
   function paintApps() {
     const el = $('#viewApps');
     if (!el.firstChild) {
       const box = h('div', { class: 'hb-cats' }), none = h('p', { class: 'hint', hidden: '' }, 'No function matches that.');
       const search = h('input', { type: 'search', id: 'hbSearch', placeholder: 'Search functions', 'aria-label': 'Search functions', autocomplete: 'off' });
-      CATEGORIES.forEach((c) => box.append(h('section', { class: 'card hb-card hb-cat', 'data-cat': c.id },
+      cats().forEach((c) => box.append(h('section', { class: 'card hb-card hb-cat', 'data-cat': c.id },
         h('h2', {}, h('span', { class: 'hb-cicon' }, ic(c.icon)), c.name),
         c.fns.map((f) => h('button', { class: 'hb-fn', type: 'button', 'data-find': `${f.name} ${f.desc} ${c.name}`.toLowerCase(), onclick: () => go(`${c.id}/${f.id}`) },
           h('span', { class: 'hb-ficon' }, ic(f.icon)), h('span', { class: 'hb-ftext' }, h('b', {}, f.name), h('small', {}, f.desc)), ic('chevron'))))));
@@ -161,7 +192,7 @@
   function paintMe() {
     const user = root.Auth && root.Auth.get(), name = nameOf(user), email = (user && user.email) || '';
     const initials = (name ? name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('') : (email[0] || 'G')).toUpperCase();
-    const items = Array.from(doc.querySelectorAll('#acMenu [role=menuitem]')).filter((b) => !b.hidden && !b.classList.contains('theme-btn'));      // dark mode is the sun/moon button on a phone
+    const items = Array.from(doc.querySelectorAll('#acMenu [role=menuitem]')).filter((b) => !b.hidden && !b.classList.contains('theme-btn') && !(user && user.free && b.id === 'btnRemind'));      // dark mode is the sun/moon button on a phone
     $('#viewMe').replaceChildren(
       h('h1', { class: 'hb-title' }, 'Me'),
       h('div', { class: 'card hb-card hb-me' }, h('span', { class: 'hb-av', 'aria-hidden': 'true' }, initials),
@@ -184,9 +215,10 @@
 
   function buildNav() {
     const tab = (key, label, cls) => h('button', { class: 'hn-tab ' + cls, type: 'button', 'data-key': key, onclick: () => go(key) }, ic(key), h('span', {}, label));
-    $('#hubNav').replaceChildren(
-      tab('home', 'Home', 'hn-home'), tab('apps', 'Apps', 'hn-apps'),
-      h('div', { class: 'hn-cats' }, CATEGORIES.map((c) => h('div', { class: 'hn-cat' }, h('p', { class: 'hn-head' }, c.name),
+    const user = me(), fnTab = (f) => h('button', { class: 'hn-tab hn-apps', type: 'button', 'data-key': `pm/${f.id}`, onclick: () => go(`pm/${f.id}`) }, ic(f.icon), h('span', {}, f.tab || f.name));
+    $('#hubNav').replaceChildren(          // on a phone a freelancer has the three functions right in the tab bar; everyone else goes through Apps
+      tab('home', 'Home', 'hn-home'), ...(user && user.free ? cats()[0].fns.map(fnTab) : [tab('apps', 'Apps', 'hn-apps')]),
+      h('div', { class: 'hn-cats' }, cats().map((c) => h('div', { class: 'hn-cat' }, h('p', { class: 'hn-head' }, c.name),
         c.fns.map((f) => h('button', { class: 'hn-fn', type: 'button', 'data-key': `${c.id}/${f.id}`, onclick: () => go(`${c.id}/${f.id}`) }, ic(f.icon), f.name))))),
       tab('me', 'Me', 'hn-me'),
       h('div', { class: 'hn-user' },
@@ -201,11 +233,15 @@
     buildNav();
     root.addEventListener('hashchange', () => { if (!locked()) apply(parseRoute(root.location.hash) || parseRoute('#/home')); });
   }
+  /* the shared lists are asked for as soon as Flow opens, whatever page it opens on, so every page soon shows what the other devices and people did */
+  const warm = () => [root.Appts, root.Projects, root.Todos].forEach((x) => { if (x) x.warm(); });
   function enter() {
+    buildNav(); $('#viewApps').replaceChildren();          // who signed in decides what is in the menu
+    warm();
     const r = parseRoute(root.location.hash);
     if (!r) root.history.replaceState(null, '', hashFor('home'));
     apply(r || parseRoute('#/home'));
   }
 
-  return Object.assign({ init, enter, go }, pure);
+  return Object.assign({ init, enter, go, refreshHome }, pure);
 });

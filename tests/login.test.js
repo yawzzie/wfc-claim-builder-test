@@ -168,6 +168,8 @@ function fakeGraph(opts = {}) {
   const acct = { provider: 'account', email: 'sarah@wfc.com', name: 'Sarah Lim', token: 'T1' };
   assert.strictEqual(Auth.get(), null);
   Auth.set(acct); assert.deepStrictEqual(Auth.get(), acct, 'an account is a login');
+  Auth.set(Object.assign({ free: true }, acct), true); assert.strictEqual(Auth.get().free, true, 'a freelancer stays one after a refresh');
+  Auth.setFree(false); assert.deepStrictEqual(Auth.get(), acct, 'until the admin changes it'); Auth.setFree(true); assert.strictEqual(Auth.get().free, true);
   Auth.set({ provider: 'account', email: 'sarah@wfc.com', name: 'Sarah' }); assert.strictEqual(Auth.get(), null, 'no token: not a login');
   Auth.set({ provider: 'account', email: '', name: 'Sarah', token: 'T1' }); assert.strictEqual(Auth.get(), null, 'no email: not a login');
   // an older Google, Microsoft or "without signing in" login is not a login any more: the person is asked to sign in with an account

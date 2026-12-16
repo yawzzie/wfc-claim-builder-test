@@ -18,16 +18,16 @@ const list = [
 // ---- the screen's groups ----
 const g = A.groups(list, 'me', now);
 assert.deepStrictEqual(g.invites.map((a) => a.id), ['a'], 'waiting for my answer: still to come, not cancelled');
-assert.deepStrictEqual(g.coming.map((a) => a.id), ['f', 'd', 'b', 'c'], 'the rest still to come, soonest first; one that started under an hour ago still counts');
-assert.deepStrictEqual(g.past.map((a) => a.id), ['e']);
+assert.deepStrictEqual(g.coming.map((a) => a.id), ['f', 'b', 'c'], 'the rest still to come, soonest first; one that started under an hour ago still counts');
+assert.deepStrictEqual(g.past.map((a) => a.id), ['d', 'e'], 'gone by or cancelled: out of the way');
 assert.deepStrictEqual(A.counts(list[1]), { yes: 1, no: 1, pending: 1 });
 
 // ---- notices: what is new since this device last looked ----
 const names = { pat: 'Pat', tom: 'Tom', amy: 'Amy' }, nm = (e) => names[e] || e;
 const texts = (prev, l) => A.news(prev, l, 'me', nm, now).map((n) => n.id + ': ' + n.text);
-let seen = A.snapshot(list);
+let seen = list;
 assert.deepStrictEqual(texts(seen, list), [], 'nothing changed, nothing to say');
-assert.deepStrictEqual(texts({}, list).map((t) => t.replace(/,.*/, '')), ['a: Pat invited you: Site visit'],
+assert.deepStrictEqual(texts([], list).map((t) => t.replace(/,.*/, '')), ['a: Pat invited you: Site visit'],
   'the first look only tells about invitations still waiting for an answer (not answered, cancelled, past or my own)');
 
 const later = JSON.parse(JSON.stringify(list));
@@ -42,10 +42,10 @@ assert.ok(t.includes('b: Pat is going to Weekly sync'));
 assert.ok(t.some((x) => /^c: Pat moved Kick-off to Wed 16 Dec, 12:00 PM, Our office$/.test(x)));
 assert.ok(t.some((x) => /^g: Amy invited you: Demo day, Thu 17 Dec/.test(x)));
 assert.strictEqual(t.length, 4, 'and nothing else: ' + t.join(' | '));
-later[1].invitees[1].reply = 'no'; seen = A.snapshot(later); later[1].invitees[0].reply = 'no';
+later[1].invitees[1].reply = 'no'; seen = JSON.parse(JSON.stringify(later)); later[1].invitees[0].reply = 'no';
 assert.deepStrictEqual(texts(seen, later), ["b: Tom can't make Weekly sync"]);
 const old = JSON.parse(JSON.stringify(list)); old[4].when = now - 8 * 24 * H;
-assert.deepStrictEqual(texts(A.snapshot(list), old), [], 'a change to a past appointment says nothing');
+assert.deepStrictEqual(texts(list, old), [], 'a change to a past appointment says nothing');
 
 // ---- Home lists what Appointments hands it, after the claim and the client meetings ----
 const items = Hub.todayItems({ meetings: [{ name: 'Mei Ling', label: 'Today 3:00 PM' }], appts: [{ icon: 'appt', text: 'Invitation: Site visit', sub: ['from Pat'], go: 'pm/appointments' }] });

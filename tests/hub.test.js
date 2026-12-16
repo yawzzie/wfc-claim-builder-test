@@ -7,12 +7,26 @@ const ok = (name, fn) => { fn(); console.log('ok  ' + name); };
 
 ok('every function is listed once, with a view the page knows', () => {
   const keys = [];
-  Hub.CATEGORIES.forEach((c) => c.fns.forEach((f) => { keys.push(`${c.id}/${f.id}`); assert.ok(['claim', 'leave', 'cards', 'quotes', 'projects', 'appts'].includes(f.view), f.id); assert.ok(f.name && f.desc && f.icon); }));
+  Hub.CATEGORIES.forEach((c) => c.fns.forEach((f) => { keys.push(`${c.id}/${f.id}`); assert.ok(['claim', 'leave', 'cards', 'quotes', 'projects', 'appts', 'todo'].includes(f.view), f.id); assert.ok(f.name && f.desc && f.icon); }));
   assert.strictEqual(new Set(keys).size, keys.length);
-  ['sales/cards', 'sales/quotation', 'hr/leave', 'hr/claim', 'pm/projects', 'pm/appointments'].forEach((k) => assert.ok(keys.includes(k), k + ' is in the hub'));
+  // Home's Coming up: after today only, soonest first, the day and time in front, empty parts left out, five at most
+  const t0 = Date.parse('2026-12-15T09:00:00'), hr = 36e5;
+  const up = Hub.comingUp([{ when: t0 + 49 * hr, text: 'C', sub: ['', 'from Pat'] }, { when: t0 + 2 * hr, text: 'today' }, { when: t0 + 25 * hr, text: 'B', sub: ['Our office'], go: 'pm/appointments' }], t0);
+  assert.deepStrictEqual(up.map((x) => [x.text, x.sub]), [['B', ['Tomorrow 10:00 AM', 'Our office']], ['C', ['Thu 17 Dec 10:00 AM', 'from Pat']]]);
+  assert.strictEqual(up[0].go, 'pm/appointments');
+  assert.strictEqual(Hub.comingUp(Array.from({ length: 9 }, (_, i) => ({ when: t0 + (30 + i) * hr, text: String(i) })), t0).length, 5);
+  assert.deepStrictEqual(Hub.comingUp([], t0), []);
+  ['sales/cards', 'sales/quotation', 'hr/leave', 'hr/claim', 'pm/projects', 'pm/appointments', 'pm/todo'].forEach((k) => assert.ok(keys.includes(k), k + ' is in the hub'));
+});
+
+ok('a freelancer has only Project management', () => {
+  assert.deepStrictEqual(Hub.catsFor({ free: true }).map((c) => c.id), ['pm']);
+  assert.deepStrictEqual(Hub.catsFor({ free: true })[0].fns.map((f) => f.id), ['todo', 'projects', 'appointments']);
+  assert.strictEqual(Hub.catsFor({ email: 'a@b.c' }).length, 3); assert.strictEqual(Hub.catsFor(null).length, 3);
 });
 
 ok('the address opens the right page, and nonsense opens nothing', () => {
+  assert.deepStrictEqual(Hub.parseRoute('#/me/profile'), { key: 'me', view: 'profile' });
   assert.strictEqual(Hub.parseRoute('#/home').view, 'home');
   assert.strictEqual(Hub.parseRoute('#/apps').view, 'apps');
   assert.strictEqual(Hub.parseRoute('#/me').view, 'me');

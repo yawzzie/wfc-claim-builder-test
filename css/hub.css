@@ -5,6 +5,7 @@
 .hubnav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; justify-content: space-around; gap: 4px; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); background: rgba(255, 255, 255, .96); backdrop-filter: saturate(1.4) blur(12px); -webkit-backdrop-filter: saturate(1.4) blur(12px); border-top: 1px solid var(--line); }
 body.locked .hubnav { display: none; }
 body.at-home #remindBar { display: none; }
+body.is-free :is(#remindBar, #btnSnap, #btnRemind) { display: none !important; }          /* a freelancer has no claims */
 .hn-tab { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 52px; padding: 6px 4px; background: none; border: 0; border-radius: 12px; color: var(--muted); font-size: 12px; font-weight: 600; }
 .hn-tab:hover { color: var(--ink); }
 .hn-tab[aria-current=page] { color: var(--blue); }
@@ -66,11 +67,14 @@ body:not(.locked) main.wrap { padding-bottom: calc(110px + env(safe-area-inset-b
 .hb-row > svg:last-child { color: var(--faint); width: 18px; height: 18px; }
 .hb-row:hover > svg:first-child { color: var(--blue); }
 .hb-row.warn > svg:first-child { color: var(--warn); }
-.hb-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.hb-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .hb-tile { display: grid; justify-items: center; align-content: center; gap: 6px; min-height: 88px; padding: 12px 6px; background: #fff; border: 1px solid var(--line-2); border-radius: 14px; color: var(--ink); font-size: 13.5px; font-weight: 600; }
 .hb-tile svg { color: var(--blue); width: 24px; height: 24px; }
 .hb-tile:hover { background: var(--blue-50); border-color: #b9c6e6; }
 .hb-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.hb-metrics.hb-four { grid-template-columns: repeat(4, minmax(0, 1fr)); }          /* Home: four numbers in a row */
+.hb-tiles.hb-three, .hb-metrics.hb-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 640px) { .hb-tiles, .hb-metrics.hb-four { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hb-metrics.hb-three .hb-metric { padding: 12px; } }
 .hb-metric { display: grid; gap: 2px; padding: 14px 16px; background: #fff; border: 1px solid var(--line); border-radius: 14px; }
 .hb-metric span { font-size: 13px; color: var(--muted); text-wrap: balance; }          /* a long label breaks in two even halves, never one lonely word */
 .hb-metric b { font-size: 26px; letter-spacing: -.02em; }
