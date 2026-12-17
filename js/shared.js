@@ -18,7 +18,7 @@
   /* small per-person memory on this device: name = 'appts', 'projects', 'todos' ... */
   const key = (name) => `flow-${name}:${user().email}`;
   function kept(name) { try { return JSON.parse(root.localStorage.getItem(key(name))); } catch (e) { return null; } }
-  function keep(name, data) { try { root.localStorage.setItem(key(name), JSON.stringify(data)); } catch (e) { /* no storage: the next visit waits for the inbox */ } }
+  function keep(name, data) { try { if (data == null || data === '') root.localStorage.removeItem(key(name)); else root.localStorage.setItem(key(name), JSON.stringify(data)); } catch (e) { /* no storage: the next visit waits for the inbox */ } }
 
   /* One list that lives in the inbox and is the same on every device.
      What this device last had shows at once, before the inbox answers. A change also shows at once, is kept on this device until the inbox has it (closing Flow or

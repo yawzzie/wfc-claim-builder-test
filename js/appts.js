@@ -163,9 +163,8 @@
   /* make an appointment, or change one I made (a new time or place asks everyone again). from = { project, title, invitees } when it comes from a project */
   function edit(a, from) {
     const iso = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 6e4).toISOString(), v = a || from || {};
-    const on = a ? a.invitees.map((x) => x.email) : v.invitees || [], people = data().people.filter((x) => x.email !== data().me), project = v.project && root.Projects.name(v.project);
+    const on = a ? a.invitees.map((x) => x.email) : v.invitees || [], people = data().people.filter((x) => x.email !== data().me);
     const dlg = root.Cards.dialog(a ? 'Change appointment' : 'New appointment', `<form class="cd-form cd-dlgbody" id="apForm">
-      ${project ? `<p class="muted cd-wide ap-hint">For the project <b>${esc(project)}</b>. It shows there as the next meeting.</p>` : ''}
       <label class="f">Date<input type="date" name="date" required min="${iso(Date.now()).slice(0, 10)}" value="${a ? iso(a.when).slice(0, 10) : ''}"></label>
       <label class="f">Time<input type="time" name="time" required value="${a ? iso(a.when).slice(11, 16) : ''}"></label>
       <label class="f cd-wide">Title<input type="text" name="title" required maxlength="120" autocomplete="off" placeholder="e.g. Site visit at Fujimoto" value="${esc(v.title)}"></label>
@@ -191,5 +190,5 @@
   }
 
   function show() { L.own(); render(); L.load(); }
-  return Object.assign({ show, homeInfo, warm: L.warm, create, has: (id) => !!appt(id), forProjects: () => (data() ? data().appts.filter((a) => a.project) : []) }, pure);
+  return Object.assign({ show, homeInfo, warm: L.warm, create, open: openId, has: (id) => !!appt(id), forProjects: () => (data() ? data().appts.filter((a) => a.project) : []) }, pure);
 });

@@ -134,10 +134,10 @@
 
   /* ================= in the browser ================= */
   const doc = root.document, view = doc.getElementById('viewProjects');
-  const { esc, say, ok, errText, call, face, tag, pick, ticked, notice, swap } = root.Shared;
+  const { esc, say, ok, errText, call, kept, keep, face, tag, pick, ticked, notice, swap } = root.Shared;
   let lastView = ''; try { lastView = root.localStorage.getItem('pj-view') || ''; } catch (e) { /* no storage */ }
   const was_ = root.history.state;
-  const U = { view: lastView === 'board' ? 'board' : 'list', id: (was_ && was_.pj) || null, want: null, query: '', drag: '', sheet: null };          // id: the open project; kept in the browser history, so Back and refresh do what people expect
+  const U = { view: lastView === 'board' ? 'board' : 'list', id: (was_ && was_.pj) || null, want: null, query: '', drag: '', sheet: null, more: new Set() };          // more: long remarks shown whole; id: the open project; kept in the browser history, so Back and refresh do what people expect
   const L = root.Shared.live({ name: 'pm2', action: 'projects', stamp: 'proj', apply, show: () => changed(), refused,
     news(before, d) {
       if (!before) return;
@@ -166,6 +166,7 @@
   const pill = (s) => `<span class="status ${TONE[s] || ''}">${esc(s)}</span>`;
   const bubble = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></svg>';
   const calendar = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>';
+  const building = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v16M15 10h3a1 1 0 0 1 1 1v10M3 21h18M8.5 8h3M8.5 12h3M8.5 16h3"/></svg>';
   const dots = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="19" r="1.9"/></svg>';
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
@@ -180,7 +181,7 @@
   }
   function refused(op) {          // the words are not lost
     const box = op.action === 'projectNote' && op.note ? $('#pjNote textarea') : null;
-    if (box && !box.value) box.value = op.note.text;
+    if (box && !box.value) { box.value = op.note.text; grow(box); }
   }
   /* one project, from anywhere in Flow */
   function go(id) {
@@ -246,12 +247,11 @@
     if (!$('.pj-page') || $('.pj-page').dataset.p !== p.id) {          // the boxes are made once, so a change from someone else never disturbs what is being typed
       view.innerHTML = `<section class="card pj-page" data-p="${esc(p.id)}">
         <div class="pj-head"><button class="cd-backbtn" type="button" data-a="back" aria-label="Back to all projects" title="All projects"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
-          <div class="pj-title"><h2 id="pjName"></h2><p id="pjClient" class="muted"></p></div>
+          <div class="pj-title"><h2 id="pjName"></h2><div class="pj-sub" id="pjSub"></div></div>
           ${d.free ? '' : `<div class="pj-more"><button type="button" class="cd-dots" data-a="menu" aria-haspopup="menu" aria-expanded="false" aria-label="More for this project">${dots}</button><div class="cd-menu" role="menu" hidden>
-            ${d.canEdit ? '<button type="button" role="menuitem" data-a="edit">Edit name and client</button><button type="button" role="menuitem" data-a="people">People on this project</button>' : ''}
+            ${d.canEdit ? '<button type="button" role="menuitem" data-a="edit">Edit details</button>' : ''}
             <button type="button" role="menuitem" data-a="log">Activity log</button>${d.canEdit ? '<button type="button" role="menuitem" class="cd-del" data-a="delete">Delete project</button>' : ''}</div></div>`}</div>
-        <div id="pjInfo"></div>
-        ${d.free ? '' : `<button class="ghost pj-appt" type="button" data-a="appt">${calendar}Make appointment</button>`}
+        <div id="pjMeet"></div><div class="pj-chips" id="pjPeople"></div>
         <div class="pj-cols">
           <section aria-labelledby="pjRh"><h3 class="cd-h3" id="pjRh">Remarks</h3>
             <form id="pjNote"><textarea name="text" rows="2" maxlength="5000" placeholder="What the client said, what was decided" aria-label="New remark"></textarea><button class="primary" type="submit">Add remark</button></form><div id="pjNotes"></div></section>
@@ -261,8 +261,10 @@
       $('#pjNote').onsubmit = (e) => {
         e.preventDefault(); const box = e.target.elements.text, text = box.value.trim();
         if (!text) return box.focus();
-        box.value = ''; send({ action: 'projectNote', id: p.id, note: { id: newId('n'), text } });
+        box.value = ''; grow(box); keep(`note-${p.id}`, null); send({ action: 'projectNote', id: p.id, note: { id: newId('n'), text } });
       };
+      const box = $('#pjNote textarea'); box.value = kept(`note-${p.id}`) || ''; grow(box);
+      box.oninput = () => { grow(box); keep(`note-${p.id}`, box.value); };
       $('#pjAdd').onsubmit = (e) => {
         e.preventDefault(); const box = e.target.elements.title, title = box.value.trim();
         if (!title) return box.focus();
@@ -270,17 +272,35 @@
       };
     }
     const m = next(p), people = p.people.map((e) => person(e) || { email: e, name: e }).sort((a, b) => !!a.free - !!b.free);
-    $('#pjName').textContent = p.name; $('#pjClient').textContent = p.client; $('#pjClient').hidden = !p.client;
-    swap($('#pjInfo'), `<div class="pj-facts">${pill(p.status)}${m ? `<span class="pj-fact">${calendar}${esc(fmtWhen(m.when))}</span>` : ''}</div>
-      <div class="pj-chips">${people.map((x) => `<span class="pj-chip">${face(x)}${esc(x.name || x.email)}${tag(x)}</span>`).join('')}${d.canEdit ? '<button type="button" class="pj-chip pj-addp" data-a="people" data-k="addp">+ People</button>' : ''}</div>`);
+    $('#pjName').textContent = p.name;
+    swap($('#pjSub'), `${p.client ? `<span class="pj-client">${building}${esc(p.client)}</span>` : ''}${pill(p.status)}`);
+    swap($('#pjMeet'), m || !d.free ? meetCard(p, m) : '');
+    swap($('#pjPeople'), `${people.map((x) => `<span class="pj-chip">${face(x)}${esc(x.name || x.email)}${tag(x)}</span>`).join('')}${d.canEdit ? '<button type="button" class="pj-chip pj-addp" data-a="people" data-k="addp">+ People</button>' : ''}`);
     const notes = p.notes.slice().reverse();
-    swap($('#pjNotes'), notes.length ? `<ol class="pj-notes pj-short">${notes.slice(0, 3).map((n) => note(n)).join('')}</ol><button class="ghost pj-all" type="button" data-a="notes" data-k="notes">All remarks (${notes.length})</button>` : '<p class="pj-empty">Nothing written yet.</p>');
+    swap($('#pjNotes'), notes.length ? `<ol class="pj-notes pj-short">${noteList(notes.slice(0, 3))}</ol><button class="ghost pj-all" type="button" data-a="notes" data-k="notes">All remarks (${notes.length})</button>` : '<p class="pj-empty">Nothing written yet.</p>');
+    $('#pjNotes').querySelectorAll('.nt-text').forEach((t) => { const b = t.parentNode.querySelector('.nt-more'); b.hidden = !t.classList.contains('open') && t.scrollHeight <= t.clientHeight + 2; });          // Show more only where something is hidden
     const left = openTasks(p).sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999') || a.created - b.created), done = p.tasks.filter((t) => t.status === 'Done').sort((a, b) => b.doneAt - a.doneAt), old = $('.pj-donelist');
     swap($('#pjTh'), `Tasks${left.length ? ` <span class="muted">${left.length} open</span>` : ''}`);
     swap($('#pjTasks'), `${left.length ? `<ul class="pj-tasks">${left.map((t) => row(p, t)).join('')}</ul>` : `<p class="pj-empty">${done.length ? 'Everything is done.' : 'No tasks yet. Add one, then tap it for a date, a description or a checklist.'}</p>`}
       ${done.length ? `<details class="pj-donelist"${old && old.open ? ' open' : ''}><summary>Finished (${done.length})</summary><ul class="pj-tasks">${done.map((t) => row(p, t)).join('')}</ul></details>` : ''}`);
   }
-  const note = (n, mayDrop) => `<li>${face(person(n.by), n.by)}<div><span class="pj-by"><b>${esc(nameOf(n.by))}</b> ${esc(fmtWhen(n.t))}</span><p>${esc(n.text)}</p></div>${mayDrop && n.by === data().me ? `<button type="button" class="pj-x" data-drop="${esc(n.id)}" aria-label="Remove this remark">×</button>` : ''}</li>`;
+  /* the next meeting on a calendar leaf, with Make appointment beside it (WFC only). Tapping it opens the appointment, for who is part of it */
+  function meetCard(p, m) {
+    const more = meetings(p).length - 1, at = m && new Date(m.when), mine = m && m.id && root.Appts.has(m.id);
+    const leaf = m ? `<span class="ap-leaf" aria-hidden="true"><b>${at.getDate()}</b>${at.toLocaleDateString('en-GB', { month: 'short' })}</span>` : `<span class="ap-leaf" aria-hidden="true">${calendar}</span>`;
+    const words = `${leaf}<span><small>Next meeting${more > 0 ? ` · ${more} more after it` : ''}</small><b>${m ? `${esc(root.Appts.dayLabel(m.when))}, ${esc(time(m.when))}` : 'Not set yet'}</b></span>`;
+    return `<div class="pj-meet">${mine ? `<button type="button" class="pj-when" data-meet="${esc(m.id)}" data-k="meet">${words}</button>` : `<div class="pj-when">${words}</div>`}${data().free ? '' : '<button class="ghost" type="button" data-a="appt" data-k="appt">Make appointment</button>'}</div>`;
+  }
+  const time = (ms) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const dayOf = (ms) => { const n = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(ms).setHours(0, 0, 0, 0)) / DAY); return n === 0 ? 'Today' : n === 1 ? 'Yesterday' : fmtDay(ms); };
+  function grow(box) { box.style.height = ''; if (box.scrollHeight > box.clientHeight) box.style.height = `${box.scrollHeight + 2}px`; }
+  /* remarks, newest first: what one person wrote on one day is one card, with the name and the day said once and only the time beside each remark */
+  function noteList(list, all) {
+    const cards = [];
+    list.forEach((n) => { const c = cards[cards.length - 1]; if (c && c.by === n.by && c.day === dayOf(n.t)) c.notes.push(n); else cards.push({ by: n.by, day: dayOf(n.t), notes: [n] }); });
+    return cards.map((c) => `<li class="nt"><div class="nt-head">${face(person(c.by), c.by)}<b>${esc(nameOf(c.by))}</b>${tag(person(c.by))}<span>${c.day}</span></div>${c.notes.map((n) => `<div class="nt-item"><p class="nt-text${all || U.more.has(n.id) ? ' open' : ''}">${esc(n.text)}</p>
+      <span class="nt-side"><time>${time(n.t)}</time>${all && n.by === data().me ? `<button type="button" class="pj-x" data-drop="${esc(n.id)}" aria-label="Remove this remark">×</button>` : ''}</span>${all ? '' : `<button type="button" class="link nt-more" data-more="${esc(n.id)}" data-k="more-${esc(n.id)}" hidden>${U.more.has(n.id) ? 'Show less' : 'Show more'}</button>`}</div>`).join('')}</li>`).join('');
+  }
   /* the comment button of a task: how many, and red when something is new for me or an issue is open */
   function talkBtn(pid, t) {
     const a = alerts(t, data().me), label = [plural(a.n, 'comment'), a.fresh && `${a.fresh} new`, a.issues && plural(a.issues, 'open issue')].filter(Boolean).join(', ');
@@ -301,6 +321,8 @@
     const x = b.dataset, p = project(x.id || U.id);
     if (x.talk) return talk(x.pid, x.talk);
     if (x.task) return task(U.id, x.task);
+    if (x.meet) return root.Appts.open(x.meet);
+    if (x.more) { if (!U.more.delete(x.more)) U.more.add(x.more); return render(); }
     if (x.tick) { const t = taskOf(U.id, x.tick); return t && setTask(U.id, t.id, { status: t.status === 'Done' ? TASK[0] : 'Done' }); }
     ({
       retry: () => { L.S.err = ''; render(); L.load(); }, view: () => { U.view = x.v; try { root.localStorage.setItem('pj-view', U.view); } catch (err) { /* no storage */ } render(); },
@@ -335,7 +357,7 @@
     });
   }
   function editSheet(p) {
-    onSubmit(sheet('Edit project', `<form class="sheetbody">${nameFields(p)}${actions('Save')}</form>`), (f) => {
+    onSubmit(sheet('Edit details', `<form class="sheetbody">${nameFields(p)}${actions('Save')}</form>`), (f) => {
       const n = named(f); if (!n) return false;
       send({ action: 'projectSave', project: Object.assign({ id: p.id }, n) }); return true;
     });
@@ -361,7 +383,7 @@
   function notesSheet(pid) {
     const dlg = sheet('All remarks', '<div class="sheetbody"><ol class="pj-notes" id="pjAllNotes"></ol></div>', () => {
       const p = project(pid); if (!p) return dlg.close();
-      return swap(doc.getElementById('pjAllNotes'), p.notes.slice().reverse().map((n) => note(n, true)).join('') || '<li class="pj-empty">Nothing written yet.</li>');
+      return swap(doc.getElementById('pjAllNotes'), noteList(p.notes.slice().reverse(), true) || '<li class="pj-empty">Nothing written yet.</li>');
     });
     dlg.addEventListener('click', (e) => { const b = e.target.closest('[data-drop]'); if (b && root.confirm('Remove this remark for everyone?')) send({ action: 'projectNote', id: pid, drop: b.dataset.drop }); });
   }
