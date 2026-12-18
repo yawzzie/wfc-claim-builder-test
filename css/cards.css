@@ -201,6 +201,16 @@ button.pj-chip { padding: 3px 14px; color: var(--blue); background: none; border
 .tk-msg p { margin: 2px 0 0; font-size: 14.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pj-all { width: 100%; min-height: 44px; margin-top: 14px; }
 
+/* Suggest tasks: Claude's drafts, ticked on or off before they are added */
+.pj-ai { justify-self: start; min-height: 36px; margin-top: 8px; padding: 0; font-size: 13.5px; }
+.ai-picks { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.ai-picks label { display: flex; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
+.ai-picks input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--blue); }
+.ai-picks li:has(input:not(:checked)) label { opacity: .45; }
+.ai-picks span { display: grid; gap: 3px; min-width: 0; font-size: 14.5px; overflow-wrap: anywhere; }
+.ai-picks small { color: var(--muted); line-height: 1.45; }
+#tdAiText { width: 100%; }
+
 .pj-tasks { display: grid; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
 .pj-task { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 6px 6px 6px 14px; border: 1px solid var(--line); border-radius: 12px; }
 .pj-task .td-tick { margin: 0; }

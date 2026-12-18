@@ -99,13 +99,16 @@
     d.projects.filter((p) => involved(p, me)).forEach((p) => {
       const was = before.projects.find((o) => o.id === p.id);
       if (p.people.includes(me) && !(was && was.people.includes(me)) && p.updatedBy !== me) out.push({ pid: p.id, text: `${n(p.updatedBy)} added you to a project: ${p.name}` });
+      // someone finished the last open task: WFC hears it as one line about the project, not one per task
+      const allDone = !d.free && was && p.tasks.length > 0 && !openTasks(p).length && openTasks(was).length > 0 && p.updatedBy !== me;
       p.tasks.forEach((t) => {
         const old = was && was.tasks.find((o) => o.id === t.id), since = (t.seen && t.seen[me]) || 0;
         const said = t.talk.filter((c) => c.by !== me && c.t > since && !(old && old.talk.some((o) => o.id === c.id))).pop();
         if (t.who === me && t.whoBy !== me && !t.got && !(old && old.who === me)) out.push({ pid: p.id, tid: t.id, text: `${n(t.whoBy)} gave you a task: ${t.title}` });
         if (said) out.push({ pid: p.id, tid: t.id, talk: 1, text: `${n(said.by)} ${said.issue ? 'raised an issue' : 'commented'} on ${t.title}` });
-        if (old && t.status === 'Done' && old.status !== 'Done' && p.updatedBy !== me) out.push({ pid: p.id, tid: t.id, text: `Task finished: ${t.title}` });
+        if (old && t.status === 'Done' && old.status !== 'Done' && p.updatedBy !== me && !allDone) out.push({ pid: p.id, tid: t.id, text: `Task finished: ${t.title}` });
       });
+      if (allDone) out.push({ pid: p.id, text: `Every task is done: ${p.name}` });
     });
     return out;
   }
@@ -129,7 +132,33 @@
     }
   }
 
-  const pure = { STATUS, meetings, summary, order, dueText, alerts, apply, news, logText };
+  /* ---------- Suggest tasks: Claude turns the remarks into tasks ----------
+     aiBody is the question (sent with PlanB: the person's own key, or the company connection, exactly like receipts); aiTasks reads the answer.
+     Both are pure for testing; the screen around them is suggestSheet below. */
+  function aiBody(p, model) {
+    const open = p.tasks.filter((t) => t.status !== 'Done').map((t) => `- ${t.title}`);
+    return { model, max_tokens: 1500, output_config: { effort: 'low' },
+      system: 'You help a Malaysian company turn a project\'s remarks (notes written down after talking to the client) into tasks. Answer with ONLY a JSON array, no other text: [{"title": "what needs doing, short, starting with a verb", "notes": "one plain sentence with the details that matter, or \\"\\"", "list": ["up to 5 short checklist steps, only when the remarks name real steps"]}]. At most 6 tasks. Only what the remarks ask for; never invent work. Never repeat a task the project already has. No dates and no names of people.',
+      messages: [{ role: 'user', content: `Project: ${p.name}${p.client ? ` (client: ${p.client})` : ''}\n${open.length ? `Tasks it already has:\n${open.join('\n')}\n` : ''}Remarks, oldest first:\n${p.notes.slice(-12).map((x) => `- ${x.text}`).join('\n')}` }] };
+  }
+  /* the reply text -> [{ title, notes, list: [text] }]; drops what has no title or the project already has. max: how many at most (the To-do list allows more) */
+  function aiTasks(raw, p, max) {
+    const s = String(raw || ''), a = s.indexOf('['), b = s.lastIndexOf(']');
+    if (a < 0 || b <= a) return [];
+    let arr; try { arr = JSON.parse(s.slice(a, b + 1)); } catch (e) { return []; }
+    if (!Array.isArray(arr)) return [];
+    const clean = (v, max) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max);
+    const had = p.tasks.map((t) => String(t.title).trim().toLowerCase()), out = [];
+    arr.forEach((o) => {
+      const title = clean(o && o.title, 200);
+      if (!title || had.includes(title.toLowerCase())) return;
+      had.push(title.toLowerCase());
+      out.push({ title, notes: clean(o.notes, 1000), list: (Array.isArray(o.list) ? o.list : []).map((x) => clean(x, 300)).filter(Boolean).slice(0, 5) });
+    });
+    return out.slice(0, max || 6);
+  }
+
+  const pure = { STATUS, meetings, summary, order, dueText, alerts, apply, news, logText, aiBody, aiTasks };
   if (!root.document) return pure;
 
   /* ================= in the browser ================= */
@@ -256,7 +285,8 @@
           <section aria-labelledby="pjRh"><h3 class="cd-h3" id="pjRh">Remarks</h3>
             <form id="pjNote"><textarea name="text" rows="2" maxlength="5000" placeholder="What the client said, what was decided" aria-label="New remark"></textarea><button class="primary" type="submit">Add remark</button></form><div id="pjNotes"></div></section>
           <section aria-labelledby="pjTh"><h3 class="cd-h3" id="pjTh">Tasks</h3>
-            <form id="pjAdd"><input type="text" name="title" maxlength="200" autocomplete="off" enterkeyhint="done" placeholder="What needs doing?" aria-label="New task"><button class="primary" type="submit">Add</button></form><div id="pjTasks"></div></section>
+            <form id="pjAdd"><input type="text" name="title" maxlength="200" autocomplete="off" enterkeyhint="done" placeholder="What needs doing?" aria-label="New task"><button class="primary" type="submit">Add</button></form>
+            ${d.free ? '' : '<button type="button" class="link pj-ai" data-a="suggest">Let Claude suggest tasks from the remarks</button>'}<div id="pjTasks"></div></section>
         </div></section>`;
       $('#pjNote').onsubmit = (e) => {
         e.preventDefault(); const box = e.target.elements.text, text = box.value.trim();
@@ -327,7 +357,7 @@
     ({
       retry: () => { L.S.err = ''; render(); L.load(); }, view: () => { U.view = x.v; try { root.localStorage.setItem('pj-view', U.view); } catch (err) { /* no storage */ } render(); },
       open: () => go(x.id), back, 'new': newProject, move: () => moveSheet(p), menu: () => { menu.hidden = !menu.hidden; b.setAttribute('aria-expanded', String(!menu.hidden)); },
-      edit: () => editSheet(p), people: () => peopleSheet(p), log: () => logSheet(p), notes: () => notesSheet(p.id),
+      edit: () => editSheet(p), people: () => peopleSheet(p), log: () => logSheet(p), notes: () => notesSheet(p.id), suggest: () => suggestSheet(p),
       'delete': () => { if (root.confirm(`Delete ${p.name}? Its tasks and remarks go too, for everyone. This cannot be undone.`)) { back(); send({ action: 'projectDelete', id: p.id }); ok('Project deleted.'); } },
       appt: () => root.Appts.create({ project: p.id, title: p.client ? `${p.client}: ${p.name}` : p.name, invitees: p.people.filter((m) => m !== data().me) }),
     }[x.a] || (() => {}))();
@@ -386,6 +416,35 @@
       return swap(doc.getElementById('pjAllNotes'), noteList(p.notes.slice().reverse(), true) || '<li class="pj-empty">Nothing written yet.</li>');
     });
     dlg.addEventListener('click', (e) => { const b = e.target.closest('[data-drop]'); if (b && root.confirm('Remove this remark for everyone?')) send({ action: 'projectNote', id: pid, drop: b.dataset.drop }); });
+  }
+
+  /* Claude reads the remarks and drafts tasks with checklists; the person ticks what gets added. WFC only (the button is not drawn for freelancers).
+     The call goes the same way as reading receipts: the person's own key, or the company connection, whichever the Claims screen has. */
+  function suggestSheet(p) {
+    const B = root.PlanB;
+    if (!p.notes.length) return say('Write a remark first: Claude drafts the tasks from the remarks.');
+    if (!B || !B.available()) return say('Claude is not connected on this device. It is set up from the Claims screen (the Claude button), or by the admin.');
+    const dlg = sheet('Suggest tasks', '<div class="sheetbody" id="pjAi"><div class="cd-spin" role="status" aria-label="Loading"></div><p class="muted">Claude is reading the remarks…</p></div>');
+    const box = dlg.querySelector('#pjAi');
+    B.send(aiBody(p, B.model()), 'claude').then((j) => {
+      if (j.stop_reason === 'refusal') throw new Error('Claude declined to read these remarks.');
+      const got = aiTasks((j.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n'), project(p.id) || p);
+      if (!got.length) throw new Error('Claude found nothing new to add from the remarks.');
+      if (!dlg.open) return;
+      box.innerHTML = `<p class="muted">Claude read the remarks and suggests these. Untick what you do not want; everything can still be changed afterwards.</p>
+        <ul class="ai-picks">${got.map((t, i) => `<li><label><input type="checkbox" name="t" value="${i}" checked><span><b>${esc(t.title)}</b>${t.notes ? `<small>${esc(t.notes)}</small>` : ''}${t.list.length ? `<small class="ai-ck">${t.list.map((x) => esc(x)).join('<br>')}</small>` : ''}</span></label></li>`).join('')}</ul>
+        <div class="cd-actions"><button class="primary" type="button" data-add="1">Add the ticked tasks</button></div>`;
+      box.querySelector('[data-add]').onclick = () => {
+        const on = Array.from(box.querySelectorAll('[name=t]:checked'), (c) => got[+c.value]);
+        if (!on.length) return say('Tick at least one task.');
+        on.forEach((t) => {
+          const tid = newId('t');
+          send({ action: 'projectTask', id: p.id, op: 'add', task: { id: tid, title: t.title, notes: t.notes } });
+          t.list.forEach((text) => send({ action: 'projectTask', id: p.id, op: 'item', taskId: tid, item: { id: newId('c'), text } }));
+        });
+        dlg.close(); ok(`${plural(on.length, 'task')} added. Claude can be wrong, so give them a look.`);
+      };
+    }).catch((e) => { if (dlg.open) box.innerHTML = `<p class="note warn">${esc(B.explain(e))}</p>`; });
   }
 
   /* ---------- one task. Everything in it is saved as it is changed: there is no Save to forget ---------- */

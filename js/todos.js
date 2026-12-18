@@ -45,7 +45,15 @@
     return out;
   }
 
-  const pure = { STATUS, columns, apply, unseen, news };
+  /* Split a text into tasks: the question to Claude. The pasted (or dictated) text and the open tasks already on the list go in;
+     the answer is read by Projects' aiTasks, which also drops what the list already has. Pure for testing. */
+  function aiBody(text, titles, model) {
+    return { model, max_tokens: 1500, output_config: { effort: 'low' },
+      system: 'You turn a pasted or spoken note into a to-do list for one person at a Malaysian company. Answer with ONLY a JSON array, no other text: [{"title": "one thing to do, short and plain, starting with a verb", "notes": "one short sentence with the detail that matters (a name, a number, a place), or \\"\\""}]. At most 10 tasks, in the order they should be done. Simple everyday words. Only what the text asks for; never invent work. Never repeat a task that is already on the list.',
+      messages: [{ role: 'user', content: `${titles.length ? `Already on the list:\n${titles.map((t) => `- ${t}`).join('\n')}\n` : ''}The note:\n${String(text).slice(0, 20000)}` }] };
+  }
+
+  const pure = { STATUS, columns, apply, unseen, news, aiBody };
   if (!root.document) return pure;
 
   /* ================= in the browser ================= */
@@ -101,12 +109,14 @@
     if (!$('#tdBoard')) {          // the add box is made once, so a refresh of the board never disturbs someone typing
       view.innerHTML = `<section class="card"><h2>To-do list</h2>
         <form class="td-add" id="tdAdd"><input type="text" id="tdNew" maxlength="200" autocomplete="off" enterkeyhint="done" placeholder="What needs doing?" aria-label="New task"><button class="primary" type="submit">Add</button></form>
+        ${(person(data().me) || {}).free ? '' : '<button type="button" class="link pj-ai" id="tdAiBtn">Let Claude turn a text into tasks</button>'}
         <div class="td-board" id="tdBoard"></div></section>`;
       $('#tdAdd').onsubmit = (e) => {
         e.preventDefault(); const title = $('#tdNew').value.trim();
         if (!title) return $('#tdNew').focus();
         $('#tdNew').value = ''; send({ action: 'todoSave', make: 1, todo: { id: `td-${root.crypto.randomUUID()}`, title } });
       };
+      if ($('#tdAiBtn')) $('#tdAiBtn').onclick = aiSheet;
       wire($('#tdBoard'));
     }
     const more = $('.td-more') && $('.td-more').open, cols = columns(all()), ul = (list) => `<ul class="pj-cards">${list.map(card).join('')}</ul>`;
@@ -133,6 +143,40 @@
     board.addEventListener('dragover', (e) => { const c = col(e); if (!U.drag || !c) return; e.preventDefault(); if (!c.classList.contains('pj-over')) { clear(); c.classList.add('pj-over'); } });
     board.addEventListener('drop', (e) => { const c = col(e), t = item(id); if (!U.drag || !c) return; e.preventDefault(); U.drag = false; if (t && t.status !== c.dataset.status) move(t, c.dataset.status); });
     board.addEventListener('dragend', (e) => { U.drag = false; clear(); if (e.target.classList) e.target.classList.remove('pj-dragging'); paint(); });
+  }
+
+  /* Paste (or say, with the keyboard's microphone) a text; Claude splits it into to-do items; the person ticks what gets added.
+     The call goes the same way as reading receipts: the person's own key, or the company connection. */
+  function aiSheet() {
+    const B = root.PlanB;
+    if (!B || !B.available()) return say('Claude is not connected on this device. It is set up from the Claims screen (the Claude button), or by the admin.');
+    const dlg = root.Cards.dialog('Turn a text into tasks', `<div class="cd-dlgbody" id="tdAi">
+      <p class="muted">Paste what the client sent, or notes from a meeting — or tap the box and use the keyboard's microphone to say it. Claude turns it into a simple to-do list.</p>
+      <textarea id="tdAiText" rows="6" maxlength="20000" placeholder="Paste or say it here" aria-label="The text to turn into tasks"></textarea>
+      <div class="cd-actions"><button class="primary" type="button" data-go="1">Make the list</button></div></div>`);
+    dlg.classList.add('pmsheet');
+    const box = dlg.querySelector('#tdAi');
+    box.querySelector('[data-go]').onclick = () => {
+      const text = box.querySelector('#tdAiText').value.trim();
+      if (!text) return say('Paste or say something first.');
+      box.innerHTML = '<div class="cd-spin" role="status" aria-label="Loading"></div><p class="muted">Claude is reading it…</p>';
+      const titles = all().filter((t) => t.status !== 'Done').map((t) => t.title);
+      B.send(aiBody(text, titles, B.model()), 'claude').then((j) => {
+        if (j.stop_reason === 'refusal') throw new Error('Claude declined to read this text.');
+        const got = Pj.aiTasks((j.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n'), { tasks: titles.map((t) => ({ title: t })) }, 10);
+        if (!got.length) throw new Error('Claude found no tasks in that text.');
+        if (!dlg.open) return;
+        box.innerHTML = `<p class="muted">Untick what you do not want, then add.</p>
+          <ul class="ai-picks">${got.map((t, i) => `<li><label><input type="checkbox" name="t" value="${i}" checked><span><b>${esc(t.title)}</b>${t.notes ? `<small>${esc(t.notes)}</small>` : ''}</span></label></li>`).join('')}</ul>
+          <div class="cd-actions"><button class="primary" type="button" data-add="1">Add to my list</button></div>`;
+        box.querySelector('[data-add]').onclick = () => {
+          const on = Array.from(box.querySelectorAll('[name=t]:checked'), (c) => got[+c.value]);
+          if (!on.length) return say('Tick at least one task.');
+          on.forEach((t) => send({ action: 'todoSave', make: 1, todo: { id: `td-${root.crypto.randomUUID()}`, title: t.title, notes: t.notes } }));
+          dlg.close(); ok(`${on.length} task${on.length === 1 ? '' : 's'} added. Claude can be wrong, so give them a look.`);
+        };
+      }).catch((e) => { if (dlg.open) box.innerHTML = `<p class="note warn">${esc(B.explain(e))}</p>`; });
+    };
   }
 
   /* one of my own tasks in a pop-up: what, who, when, notes. invite = opened from "+ Invite" */

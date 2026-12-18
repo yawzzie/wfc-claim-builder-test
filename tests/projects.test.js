@@ -40,9 +40,29 @@ assert.deepStrictEqual(said([], [mk()]), ['Pat added you to a project: AMR']);
 assert.deepStrictEqual(said([mk()], [mk()]), []);
 assert.deepStrictEqual(said([mk()], [mk({ tasks: [task1({ who: 'me', whoBy: 'pat', got: false })] })]), ['Pat gave you a task: Order cable']);
 assert.deepStrictEqual(said([mk({ tasks: [task1()] })], [mk({ tasks: [task1({ talk: [{ id: 'c1', by: 'pat', t: 9, text: 'hm', issue: true }] })] })]), ['Pat raised an issue on Order cable']);
-assert.deepStrictEqual(said([mk({ tasks: [task1()] })], [mk({ tasks: [task1({ status: 'Done' })] })]), ['Task finished: Order cable']);
+assert.deepStrictEqual(said([mk({ tasks: [task1()] })], [mk({ tasks: [task1({ status: 'Done' })] })]), ['Every task is done: AMR'], 'the last open task: one line about the project');
 assert.deepStrictEqual(said([mk({ people: ['pat'], tasks: [task1()] })], [mk({ people: ['pat'], tasks: [task1({ status: 'Done' })] })]), [], 'a project I am not part of says nothing');
 assert.deepStrictEqual(said([mk({ tasks: [task1()] })], [mk({ updatedBy: 'me', tasks: [task1({ status: 'Done' })] })]), [], 'nor does my own change from another device');
+const task2 = (o) => Object.assign(task1({ id: 't2', title: 'Pull cable' }), o);
+assert.deepStrictEqual(said([mk({ tasks: [task1(), task2()] })], [mk({ tasks: [task1({ status: 'Done' }), task2()] })]), ['Task finished: Order cable'], 'one of two finished: just that task');
+assert.deepStrictEqual(said([mk({ tasks: [task1({ status: 'Done' }), task2()] })], [mk({ tasks: [task1({ status: 'Done' }), task2({ status: 'Done' })] })]), ['Every task is done: AMR']);
+const saidF = (a, b) => P.news({ projects: a }, { me: 'me', free: true, projects: b }, nm2).map((n) => n.text);
+assert.deepStrictEqual(saidF([mk({ tasks: [task1()] })], [mk({ tasks: [task1({ status: 'Done' })] })]), ['Task finished: Order cable'], 'a freelancer hears about the task, not the project');
+
+// ---- Suggest tasks: the question to Claude, and its answer -> tasks to tick ----
+const pj = { name: 'AMR demo', client: 'Acme', tasks: [{ title: 'Order cable', status: 'To do' }], notes: [{ text: 'Client wants a demo next month' }, { text: 'Projector needed' }] };
+const body = P.aiBody(pj, 'claude-haiku-5-5');
+assert.strictEqual(body.model, 'claude-haiku-5-5');
+assert.ok(body.messages[0].content.includes('Projector needed') && body.messages[0].content.includes('- Order cable') && body.messages[0].content.includes('Acme'), 'the remarks, the open tasks and the client are in the question');
+const raw = 'Sure:\n[{"title":"Book the demo room","notes":"","list":["Check the projector","Invite Acme"]},{"title":"order cable ","notes":"already there"},{"title":"","notes":"no title"},{"title":"Prepare slides","notes":"One deck for the demo"}]';
+assert.deepStrictEqual(P.aiTasks(raw, pj), [
+  { title: 'Book the demo room', notes: '', list: ['Check the projector', 'Invite Acme'] },
+  { title: 'Prepare slides', notes: 'One deck for the demo', list: [] },
+], 'keeps the good ones, drops what has no title or the project already has');
+assert.deepStrictEqual(P.aiTasks('no json at all', pj), []);
+assert.deepStrictEqual(P.aiTasks('[{"title":"A"},{"title":"a"}]', { tasks: [] }), [{ title: 'A', notes: '', list: [] }], 'the same title twice is kept once');
+assert.strictEqual(P.aiTasks(`[${Array(9).fill('{"title":"T #"}').join(',').replace(/#/g, () => Math.random())}]`, { tasks: [] }).length, 6, 'at most six');
+assert.strictEqual(P.aiTasks(`[${Array(12).fill('{"title":"T #"}').join(',').replace(/#/g, () => Math.random())}]`, { tasks: [] }, 10).length, 10, 'the To-do list may ask for ten');
 
 // ---- due dates in words ----
 const today = Date.parse('2026-12-14T15:00:00');

@@ -29,4 +29,10 @@ const later = JSON.parse(JSON.stringify(list));
 later.push(t('demo', { title: 'Set up the demo', by: 'pat', who: [who('tom', 'pat'), who('me', 'tom')] }), t('own', {}));
 Object.assign(later[4], { status: 'Done', updatedBy: 'tom' }); Object.assign(later[0], { status: 'Done', updatedBy: 'me' });
 assert.deepStrictEqual(T.news(list, later, 'me', nm).map((n) => n.text), ['Tom finished a task: doing', 'Tom added you to a task: Set up the demo'], 'who invited me, who finished it; nothing about my own changes');
+// turn a text into tasks: the question to Claude (the answer is read by Projects' aiTasks, tested there)
+const body = T.aiBody('Call the supplier about the panels, then update the quotation.', ['Prepare the quotation'], 'claude-haiku-5-5');
+assert.strictEqual(body.model, 'claude-haiku-5-5');
+assert.ok(body.messages[0].content.includes('Call the supplier') && body.messages[0].content.includes('- Prepare the quotation'), 'the note and the list so far are in the question');
+assert.ok(T.aiBody('x', [], 'm').messages[0].content.startsWith('The note:'), 'an empty list adds no empty heading');
+
 console.log('todos tests passed');
