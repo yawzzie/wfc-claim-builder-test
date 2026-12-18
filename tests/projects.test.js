@@ -54,6 +54,8 @@ const pj = { name: 'AMR demo', client: 'Acme', tasks: [{ title: 'Order cable', s
 const body = P.aiBody(pj, 'claude-haiku-5-5');
 assert.strictEqual(body.model, 'claude-haiku-5-5');
 assert.ok(body.messages[0].content.includes('Projector needed') && body.messages[0].content.includes('- Order cable') && body.messages[0].content.includes('Acme'), 'the remarks, the open tasks and the client are in the question');
+const one = P.aiBody(pj, 'claude-haiku-5-5', [pj.notes[1]]);
+assert.ok(one.messages[0].content.includes('Projector needed') && !one.messages[0].content.includes('Client wants a demo'), 'Turn into tasks on one remark sends that remark alone');
 const raw = 'Sure:\n[{"title":"Book the demo room","notes":"","list":["Check the projector","Invite Acme"]},{"title":"order cable ","notes":"already there"},{"title":"","notes":"no title"},{"title":"Prepare slides","notes":"One deck for the demo"}]';
 assert.deepStrictEqual(P.aiTasks(raw, pj), [
   { title: 'Book the demo room', notes: '', list: ['Check the projector', 'Invite Acme'] },

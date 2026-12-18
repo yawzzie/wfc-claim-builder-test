@@ -135,11 +135,11 @@
   /* ---------- Suggest tasks: Claude turns the remarks into tasks ----------
      aiBody is the question (sent with PlanB: the person's own key, or the company connection, exactly like receipts); aiTasks reads the answer.
      Both are pure for testing; the screen around them is suggestSheet below. */
-  function aiBody(p, model) {
+  function aiBody(p, model, notes) {          // notes: only these remarks (one, from its Turn into tasks link); left out = the latest twelve
     const open = p.tasks.filter((t) => t.status !== 'Done').map((t) => `- ${t.title}`);
     return { model, max_tokens: 1500, output_config: { effort: 'low' },
       system: 'You help a Malaysian company turn a project\'s remarks (notes written down after talking to the client) into tasks. Answer with ONLY a JSON array, no other text: [{"title": "what needs doing, short, starting with a verb", "notes": "one plain sentence with the details that matter, or \\"\\"", "list": ["up to 5 short checklist steps, only when the remarks name real steps"]}]. At most 6 tasks. Only what the remarks ask for; never invent work. Never repeat a task the project already has. No dates and no names of people.',
-      messages: [{ role: 'user', content: `Project: ${p.name}${p.client ? ` (client: ${p.client})` : ''}\n${open.length ? `Tasks it already has:\n${open.join('\n')}\n` : ''}Remarks, oldest first:\n${p.notes.slice(-12).map((x) => `- ${x.text}`).join('\n')}` }] };
+      messages: [{ role: 'user', content: `Project: ${p.name}${p.client ? ` (client: ${p.client})` : ''}\n${open.length ? `Tasks it already has:\n${open.join('\n')}\n` : ''}Remarks, oldest first:\n${(notes || p.notes.slice(-12)).map((x) => `- ${x.text}`).join('\n')}` }] };
   }
   /* the reply text -> [{ title, notes, list: [text] }]; drops what has no title or the project already has. max: how many at most (the To-do list allows more) */
   function aiTasks(raw, p, max) {
@@ -285,8 +285,7 @@
           <section aria-labelledby="pjRh"><h3 class="cd-h3" id="pjRh">Remarks</h3>
             <form id="pjNote"><textarea name="text" rows="2" maxlength="5000" placeholder="What the client said, what was decided" aria-label="New remark"></textarea><button class="primary" type="submit">Add remark</button></form><div id="pjNotes"></div></section>
           <section aria-labelledby="pjTh"><h3 class="cd-h3" id="pjTh">Tasks</h3>
-            <form id="pjAdd"><input type="text" name="title" maxlength="200" autocomplete="off" enterkeyhint="done" placeholder="What needs doing?" aria-label="New task"><button class="primary" type="submit">Add</button></form>
-            ${d.free ? '' : '<button type="button" class="link pj-ai" data-a="suggest">Let Claude suggest tasks from the remarks</button>'}<div id="pjTasks"></div></section>
+            <form id="pjAdd"><input type="text" name="title" maxlength="200" autocomplete="off" enterkeyhint="done" placeholder="What needs doing?" aria-label="New task"><button class="primary" type="submit">Add</button></form><div id="pjTasks"></div></section>
         </div></section>`;
       $('#pjNote').onsubmit = (e) => {
         e.preventDefault(); const box = e.target.elements.text, text = box.value.trim();
@@ -328,8 +327,9 @@
   function noteList(list, all) {
     const cards = [];
     list.forEach((n) => { const c = cards[cards.length - 1]; if (c && c.by === n.by && c.day === dayOf(n.t)) c.notes.push(n); else cards.push({ by: n.by, day: dayOf(n.t), notes: [n] }); });
+    const canAi = !data().free;          // turning a remark into tasks is for WFC, like adding the button's tasks
     return cards.map((c) => `<li class="nt"><div class="nt-head">${face(person(c.by), c.by)}<b>${esc(nameOf(c.by))}</b>${tag(person(c.by))}<span>${c.day}</span></div>${c.notes.map((n) => `<div class="nt-item"><p class="nt-text${all || U.more.has(n.id) ? ' open' : ''}">${esc(n.text)}</p>
-      <span class="nt-side"><time>${time(n.t)}</time>${all && n.by === data().me ? `<button type="button" class="pj-x" data-drop="${esc(n.id)}" aria-label="Remove this remark">×</button>` : ''}</span>${all ? '' : `<button type="button" class="link nt-more" data-more="${esc(n.id)}" data-k="more-${esc(n.id)}" hidden>${U.more.has(n.id) ? 'Show less' : 'Show more'}</button>`}</div>`).join('')}</li>`).join('');
+      <span class="nt-side"><time>${time(n.t)}</time>${all && n.by === data().me ? `<button type="button" class="pj-x" data-drop="${esc(n.id)}" aria-label="Remove this remark">×</button>` : ''}</span><span class="nt-acts">${all ? '' : `<button type="button" class="link nt-more" data-more="${esc(n.id)}" data-k="more-${esc(n.id)}" hidden>${U.more.has(n.id) ? 'Show less' : 'Show more'}</button>`}${canAi ? `<button type="button" class="link nt-task" data-totask="${esc(n.id)}" data-k="ai-${esc(n.id)}">Turn into tasks</button>` : ''}</span></div>`).join('')}</li>`).join('');
   }
   /* the comment button of a task: how many, and red when something is new for me or an issue is open */
   function talkBtn(pid, t) {
@@ -352,12 +352,13 @@
     if (x.talk) return talk(x.pid, x.talk);
     if (x.task) return task(U.id, x.task);
     if (x.meet) return root.Appts.open(x.meet);
+    if (x.totask) return suggestSheet(p, x.totask);
     if (x.more) { if (!U.more.delete(x.more)) U.more.add(x.more); return render(); }
     if (x.tick) { const t = taskOf(U.id, x.tick); return t && setTask(U.id, t.id, { status: t.status === 'Done' ? TASK[0] : 'Done' }); }
     ({
       retry: () => { L.S.err = ''; render(); L.load(); }, view: () => { U.view = x.v; try { root.localStorage.setItem('pj-view', U.view); } catch (err) { /* no storage */ } render(); },
       open: () => go(x.id), back, 'new': newProject, move: () => moveSheet(p), menu: () => { menu.hidden = !menu.hidden; b.setAttribute('aria-expanded', String(!menu.hidden)); },
-      edit: () => editSheet(p), people: () => peopleSheet(p), log: () => logSheet(p), notes: () => notesSheet(p.id), suggest: () => suggestSheet(p),
+      edit: () => editSheet(p), people: () => peopleSheet(p), log: () => logSheet(p), notes: () => notesSheet(p.id),
       'delete': () => { if (root.confirm(`Delete ${p.name}? Its tasks and remarks go too, for everyone. This cannot be undone.`)) { back(); send({ action: 'projectDelete', id: p.id }); ok('Project deleted.'); } },
       appt: () => root.Appts.create({ project: p.id, title: p.client ? `${p.client}: ${p.name}` : p.name, invitees: p.people.filter((m) => m !== data().me) }),
     }[x.a] || (() => {}))();
@@ -415,23 +416,27 @@
       const p = project(pid); if (!p) return dlg.close();
       return swap(doc.getElementById('pjAllNotes'), noteList(p.notes.slice().reverse(), true) || '<li class="pj-empty">Nothing written yet.</li>');
     });
-    dlg.addEventListener('click', (e) => { const b = e.target.closest('[data-drop]'); if (b && root.confirm('Remove this remark for everyone?')) send({ action: 'projectNote', id: pid, drop: b.dataset.drop }); });
+    dlg.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-drop]'); if (b && root.confirm('Remove this remark for everyone?')) send({ action: 'projectNote', id: pid, drop: b.dataset.drop });
+      const t = e.target.closest('[data-totask]'); if (t) { dlg.close(); suggestSheet(project(pid), t.dataset.totask); }
+    });
   }
 
   /* Claude reads the remarks and drafts tasks with checklists; the person ticks what gets added. WFC only (the button is not drawn for freelancers).
      The call goes the same way as reading receipts: the person's own key, or the company connection, whichever the Claims screen has. */
-  function suggestSheet(p) {
-    const B = root.PlanB;
+  function suggestSheet(p, noteId) {
+    const B = root.PlanB, note = noteId ? p.notes.find((n) => n.id === noteId) : null;
+    if (noteId && !note) return say('That remark is gone.');
     if (!p.notes.length) return say('Write a remark first: Claude drafts the tasks from the remarks.');
     if (!B || !B.available()) return say('Claude is not connected on this device. It is set up from the Claims screen (the Claude button), or by the admin.');
-    const dlg = sheet('Suggest tasks', '<div class="sheetbody" id="pjAi"><div class="cd-spin" role="status" aria-label="Loading"></div><p class="muted">Claude is reading the remarks…</p></div>');
+    const dlg = sheet('Turn into tasks', `<div class="sheetbody" id="pjAi"><div class="cd-spin" role="status" aria-label="Loading"></div><p class="muted">Claude is reading ${note ? 'this remark' : 'the remarks'}…</p></div>`);
     const box = dlg.querySelector('#pjAi');
-    B.send(aiBody(p, B.model()), 'claude').then((j) => {
+    B.send(aiBody(p, B.model(), note && [note]), 'claude').then((j) => {
       if (j.stop_reason === 'refusal') throw new Error('Claude declined to read these remarks.');
       const got = aiTasks((j.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n'), project(p.id) || p);
       if (!got.length) throw new Error('Claude found nothing new to add from the remarks.');
       if (!dlg.open) return;
-      box.innerHTML = `<p class="muted">Claude read the remarks and suggests these. Untick what you do not want; everything can still be changed afterwards.</p>
+      box.innerHTML = `<p class="muted">Claude read ${note ? 'this remark' : 'the remarks'} and suggests these. Untick what you do not want; everything can still be changed afterwards.</p>
         <ul class="ai-picks">${got.map((t, i) => `<li><label><input type="checkbox" name="t" value="${i}" checked><span><b>${esc(t.title)}</b>${t.notes ? `<small>${esc(t.notes)}</small>` : ''}${t.list.length ? `<small class="ai-ck">${t.list.map((x) => esc(x)).join('<br>')}</small>` : ''}</span></label></li>`).join('')}</ul>
         <div class="cd-actions"><button class="primary" type="button" data-add="1">Add the ticked tasks</button></div>`;
       box.querySelector('[data-add]').onclick = () => {

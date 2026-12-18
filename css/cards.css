@@ -197,7 +197,11 @@ button.pj-chip { padding: 3px 14px; color: var(--blue); background: none; border
 .nt-side { display: flex; align-items: flex-start; gap: 4px; }
 .nt-side time { font-size: 12.5px; line-height: 23px; color: var(--faint); white-space: nowrap; }
 .nt-side .pj-x { width: 32px; height: 32px; margin: -5px -8px 0 0; }
-.nt-item .nt-more { grid-column: 1; justify-self: start; min-height: 32px; padding: 0; font-size: 13.5px; }
+.nt-acts { grid-column: 1; justify-self: start; display: flex; align-items: center; gap: 18px; }
+.nt-acts:empty { display: none; }
+.nt-acts button { min-height: 32px; padding: 0; font-size: 13.5px; }
+.nt-acts .nt-task { color: var(--muted); font-weight: 550; }
+.nt-acts .nt-task:hover { color: var(--blue); }
 .tk-msg p { margin: 2px 0 0; font-size: 14.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pj-all { width: 100%; min-height: 44px; margin-top: 14px; }
 
