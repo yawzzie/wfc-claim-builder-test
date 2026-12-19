@@ -210,11 +210,11 @@
   let soonTimer = 0;
   const soon = () => { if (!user()) return; mark(); root.clearTimeout(soonTimer); soonTimer = root.setTimeout(() => once(), 2500); };
   /* "has anything changed?" every few seconds while Flow is open and showing: one tiny call that the inbox answers from its cache. A full sync follows only when the
-     answer is not what this device last saw. If the inbox is slow or refuses, the asking slows down (up to a minute) until it answers again. */
+     answer is not what this device last saw. If the inbox is slow or refuses, the asking slows down (up to 20 seconds) until it answers again. */
   const PING_MS = 5000;
   let pingDelay = PING_MS, pingTimer = 0;
   const nextPing = (ms) => { root.clearTimeout(pingTimer); pingTimer = root.setTimeout(ping, ms == null ? pingDelay : ms); };
-  const slower = () => { pingDelay = Math.min(pingDelay * 2, 60000); };
+  const slower = () => { pingDelay = Math.min(pingDelay * 2, 20000); };
   async function ping() {
     const u = user(), api = root.FlowDashApi && root.FlowDashApi();
     if (!u || !api || S.running || doc.hidden || (root.navigator && root.navigator.onLine === false)) return nextPing();
